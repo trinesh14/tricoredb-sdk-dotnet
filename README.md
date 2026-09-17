@@ -217,21 +217,36 @@ message text.
 
 ### Leader redirects
 
-When a write reaches a Raft follower, the server refuses it with `not_leader`:
+In a cluster only the leader accepts writes, and a follower refuses with `not_leader`. The
+driver handles that itself (`FollowLeader`, on by default):
+
+- when the refusal names the leader, it opens a connection there with the same user,
+  secret and TLS settings (the leader's host is the certificate name), sends the request
+  again, and keeps that connection (`Address` reports it);
+- while an election is in progress (no leader named), it waits and asks the same node
+  again, pausing 250 ms, then 500 ms, up to 2 s (`LeaderRetryDelay`);
+- after `LeaderRetries` (5) it throws the last refusal.
+
+This is safe because a `not_leader` refusal was applied nowhere. Nothing is sent again
+inside a session transaction, and never a refusal with
+`ErrorCode == TriCoreException.ErrorCodeOutcomeUnknown`: a follower handed that request to
+the leader and lost the answer, or the leader could not confirm it, so it may have been
+applied. The leader's address must be reachable from your application; when it is not, the
+driver keeps its connection and waits. A `Pool` has the same three properties and applies
+them to every connection it opens.
+
+To handle redirects yourself, set `FollowLeader = false`:
 
 ```csharp
+db.FollowLeader = false;
+try { await db.ExecuteAsync("INSERT INTO t VALUES (1)"); }
 catch (TriCoreException ex) when (ex.IsNotLeader)
 {
-    // ex.ErrorCode == "not_leader"
     // ex.LeaderHint is "host:port", or null when the leader is unknown (mid-election)
 }
 ```
 
-`Response` exposes the same `ErrorCode`, `LeaderHint` and `IsNotLeader`. **The driver does
-not follow the redirect.** Sending a write to another address is a policy decision
-(reachability, credentials, whether the operation is safe to repeat), so it is left to the
-application. A null `LeaderHint` means the destination is unknown. It does not mean the
-error wasn't a redirect.
+`Response` exposes the same `ErrorCode`, `LeaderHint` and `IsNotLeader`.
 
 ## Hardening
 

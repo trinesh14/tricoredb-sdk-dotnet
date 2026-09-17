@@ -6,7 +6,7 @@ namespace TriCoreDb.Tests;
 
 /// <summary>
 /// A <c>not_leader</c> refusal is typed: code, optional <c>host:port</c> hint, and a flag.
-/// The driver reports it and never follows it.
+/// With <see cref="TriCoreClient.FollowLeader"/> off the driver reports it and follows nothing.
 /// </summary>
 public class NotLeaderTests
 {
@@ -20,6 +20,7 @@ public class NotLeaderTests
             await p.DrainAsync(s);
         });
         await using var db = await peer.ConnectAsync();
+        db.FollowLeader = false;
         return await Assert.ThrowsAsync<TriCoreException>(() =>
             db.ExecuteAsync("INSERT INTO t VALUES (?)", new object?[] { 1 }));
     }
@@ -55,7 +56,7 @@ public class NotLeaderTests
     }
 
     [Fact]
-    public async Task The_driver_does_not_follow_the_redirect()
+    public async Task With_follow_leader_off_the_driver_does_not_follow_the_redirect()
     {
         var leader = new TcpListener(IPAddress.Loopback, 0);
         leader.Start();

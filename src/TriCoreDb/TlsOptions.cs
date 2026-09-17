@@ -60,6 +60,16 @@ public sealed class TlsOptions
     /// Layer TLS over a connected socket and complete the handshake before any frame is
     /// written, so HELLO and the AUTH secret travel inside the session rather than ahead of it.
     /// </summary>
+    /// <summary>The same options, checking the certificate against <paramref name="serverName"/>.</summary>
+    internal TlsOptions ForServer(string serverName) => new()
+    {
+        CaFile = CaFile,
+        ServerName = serverName,
+        DangerAcceptInvalidCerts = DangerAcceptInvalidCerts,
+        ClientCertFile = ClientCertFile,
+        ClientKeyFile = ClientKeyFile,
+    };
+
     internal async Task<SslStream> WrapAsync(NetworkStream inner, CancellationToken cancellationToken)
     {
         if ((ClientCertFile is null) != (ClientKeyFile is null))

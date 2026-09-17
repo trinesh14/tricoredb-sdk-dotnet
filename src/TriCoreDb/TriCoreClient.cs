@@ -28,7 +28,7 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
     /// major. The two move for different reasons, and collapsing them would make
     /// one a silent proxy for the other.
     /// </remarks>
-    public const string SdkVersion = "0.1.0";
+    public const string SdkVersion = "0.2.0";
 
     /// <summary>
     /// This SDK understands a request-scoped correlation id, which the server
@@ -162,6 +162,11 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
     /// <summary>The default budget for the connect phase (TCP, TLS, HELLO, AUTH).</summary>
     private static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromSeconds(10);
 
+    // Following the leader: the longest pause between attempts, and the connect budget
+    // for the new connection.
+    private static readonly TimeSpan MaxLeaderRetryDelay = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan FollowConnectTimeout = TimeSpan.FromSeconds(3);
+
     /// <summary>
     /// The payload ceiling for one tag. An <b>unknown</b> tag takes the tighter
     /// ceiling deliberately: a tag this build cannot name is a tag whose payload
@@ -197,11 +202,11 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
     private static string NextConnectionPrefix() =>
         $"{Environment.ProcessId:x}{ProcessStamp}{Interlocked.Increment(ref _connectionSeq):x}";
 
-    private readonly TcpClient _tcp;
+    private TcpClient _tcp;
     // Stream, not NetworkStream: over TLS this is an SslStream wrapping the socket.
     // Every read and write below goes through it, so the framing code is identical
     // either way.
-    private readonly Stream _stream;
+    private Stream _stream;
     private long _requestCounter;
     private readonly string _ridPrefix = NextConnectionPrefix();
     private bool _closed;
@@ -249,6 +254,37 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
 
     /// <summary>Set once AUTH_OK is received; null until then / if no auth was performed.</summary>
     public string? SessionId { get; private set; }
+
+    /// <summary>The <c>host:port</c> this connection talks to. It changes when the driver
+    /// follows the leader.</summary>
+    public string Address { get; private set; } = "";
+
+    /// <summary>
+    /// Send a request again when a cluster node refuses it with <c>not_leader</c>. On by
+    /// default.
+    /// </summary>
+    /// <remarks>
+    /// The request goes to the leader the refusal names, over a new connection that replaces
+    /// this one (same user, secret and TLS settings, with the leader's host as the
+    /// certificate name), or, while no leader is known, to the same node after a pause. That
+    /// is safe because a <c>not_leader</c> refusal was applied nowhere. It never happens
+    /// inside a session transaction, and never for <see cref="TriCoreException.ErrorCodeOutcomeUnknown"/>.
+    /// </remarks>
+    public bool FollowLeader { get; set; } = true;
+
+    /// <summary>How many times a refused request is sent again. Default 5.</summary>
+    public int LeaderRetries { get; set; } = 5;
+
+    /// <summary>The first pause before asking again; it doubles up to 2 s. Default 250 ms.</summary>
+    public TimeSpan LeaderRetryDelay { get; set; } = TimeSpan.FromMilliseconds(250);
+
+    // What ConnectAsync was given, to open a connection to the leader the same way.
+    private string? _authUser;
+    private string? _secret;
+    private string _clientName = "";
+    private TlsOptions? _tls;
+    private TimeSpan? _connectTimeout;
+    private ulong? _features;
 
     private TriCoreClient(TcpClient tcp, Stream stream, bool isSecure)
     {
@@ -335,6 +371,13 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
             }
             // Armed only now, so the connect budget never leaks onto a running statement.
             client.ReadTimeout = readTimeout;
+            client.Address = JoinAddress(host, port);
+            client._authUser = user;
+            client._secret = secret;
+            client._clientName = clientName;
+            client._tls = tls;
+            client._connectTimeout = connectTimeout;
+            client._features = features;
             return client;
         }
         catch (OperationCanceledException) when (budgetCts is not null
@@ -453,6 +496,98 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
         };
         if (RequestTimeout is { } timeout)
             payload["options"] = new JsonObject { ["timeout_ms"] = (long)timeout.TotalMilliseconds };
+
+        var pause = LeaderRetryDelay;
+        for (var retried = 0; ; retried++)
+        {
+            try
+            {
+                return await SendRequestAsync(payload, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TriCoreException e) when (e.IsNotLeader)
+            {
+                // A `not_leader` refusal was applied nowhere, so sending it again cannot apply
+                // it twice. A session transaction belongs to this connection and cannot move.
+                if (!FollowLeader || _txnOpen || retried >= LeaderRetries)
+                {
+                    if (retried == 0) throw;
+                    throw new TriCoreException(
+                        $"{e.Message} (sent again {retried} times, refused each time)",
+                        e.ErrorCode, e.LeaderHint);
+                }
+                if (e.LeaderHint is { } hint && hint != Address
+                    && await MoveToAsync(hint, cancellationToken).ConfigureAwait(false))
+                    continue;
+                await Task.Delay(pause, cancellationToken).ConfigureAwait(false);
+                var doubled = pause + pause;
+                pause = doubled < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1)
+                    : doubled > MaxLeaderRetryDelay ? MaxLeaderRetryDelay : doubled;
+            }
+        }
+    }
+
+    /// <summary>Replace this connection with one to <paramref name="address"/>, opened the
+    /// way this one was. False, leaving this connection untouched, when that fails.</summary>
+    private async Task<bool> MoveToAsync(string address, CancellationToken cancellationToken)
+    {
+        if (!TrySplitAddress(address, out var host, out var port)) return false;
+        var budget = _connectTimeout is { } t && t > TimeSpan.Zero && t < FollowConnectTimeout
+            ? t : FollowConnectTimeout;
+        TriCoreClient fresh;
+        try
+        {
+            fresh = await ConnectAsync(host, port, _authUser, _secret, _clientName, cancellationToken,
+                // The leader's certificate is checked against the name the hint gives.
+                _tls?.ForServer(host), budget, null, _features).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+        var (oldTcp, oldStream) = (_tcp, _stream);
+        _tcp = fresh._tcp;
+        _stream = fresh._stream;
+        SessionId = fresh.SessionId;
+        GrantedFeatures = fresh.GrantedFeatures;
+        Address = address;
+        // `fresh` no longer owns a socket; its Dispose must not touch this one.
+        fresh._closed = true;
+        try { oldStream.Dispose(); } catch { /* teardown */ }
+        try { oldTcp.Dispose(); } catch { /* teardown */ }
+        return true;
+    }
+
+    private static bool TrySplitAddress(string address, out string host, out int port)
+    {
+        host = "";
+        port = 0;
+        string portText;
+        if (address.StartsWith('['))
+        {
+            var end = address.IndexOf("]:", StringComparison.Ordinal);
+            if (end < 0) return false;
+            host = address[1..end];
+            portText = address[(end + 2)..];
+        }
+        else
+        {
+            var colon = address.LastIndexOf(':');
+            if (colon <= 0) return false;
+            host = address[..colon];
+            portText = address[(colon + 1)..];
+        }
+        return host.Length > 0 && int.TryParse(portText, out port) && port is > 0 and < 65536;
+    }
+
+    private static string JoinAddress(string host, int port) =>
+        host.Contains(':') ? $"[{host}]:{port}" : $"{host}:{port}";
+
+    private async Task<Response> SendRequestAsync(JsonObject payload, CancellationToken cancellationToken)
+    {
         var (tag, body) = await ExchangeAsync(TagRequest, payload, cancellationToken).ConfigureAwait(false);
         if (tag == TagError) throw new TriCoreException(ErrorText(body));
         if (tag != TagResponse) throw new ProtocolException($"expected RESPONSE, got tag {tag}");

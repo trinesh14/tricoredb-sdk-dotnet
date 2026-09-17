@@ -4,6 +4,20 @@ All notable changes to the `TriCoreDb` NuGet package are recorded here. The form
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-09-17
+
+### Added
+
+- Following the leader: a request refused with `not_leader` is sent again, to the leader
+  the refusal names (over a new connection that replaces the current one) or, while no
+  leader is known, to the same node after a pause. On by default;
+  `TriCoreClient.FollowLeader = false` restores the previous behaviour, and
+  `LeaderRetries` (5) and `LeaderRetryDelay` (250 ms) bound it. `Pool` has the same
+  properties. Never inside a session transaction.
+- `TriCoreException.ErrorCodeOutcomeUnknown`: a request that may or may not have been
+  applied. It is never sent again.
+- `TriCoreClient.Address`.
+
 ## [0.1.0] - 2026-09-16
 
 First standalone release, ported from the in-tree driver at

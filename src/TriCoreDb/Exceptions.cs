@@ -7,6 +7,11 @@ public class TriCoreException : Exception
     /// that reached a Raft follower.</summary>
     public const string ErrorCodeNotLeader = "not_leader";
 
+    /// <summary>The code of a request a follower handed to the leader and lost the answer
+    /// to, or one the leader could not confirm. It may or may not have been applied, so the
+    /// driver never sends it again.</summary>
+    public const string ErrorCodeOutcomeUnknown = "outcome_unknown";
+
     public TriCoreException(string message) : base(message) { }
 
     /// <summary>Wraps an underlying failure (a TLS handshake or certificate-load error, say)

@@ -68,6 +68,16 @@ public sealed class Pool : IAsyncDisposable, IDisposable
 
     public int Size => _size;
 
+    /// <summary>Applied to every connection this pool opens; see
+    /// <see cref="TriCoreClient.FollowLeader"/>.</summary>
+    public bool FollowLeader { get; set; } = true;
+
+    /// <summary>See <see cref="TriCoreClient.LeaderRetries"/>.</summary>
+    public int LeaderRetries { get; set; } = 5;
+
+    /// <summary>See <see cref="TriCoreClient.LeaderRetryDelay"/>.</summary>
+    public TimeSpan LeaderRetryDelay { get; set; } = TimeSpan.FromMilliseconds(250);
+
     /// <summary>(Size, Created, Idle, InUse) -- for tests and diagnostics.</summary>
     public readonly record struct Stats(int Size, int Created, int Idle, int InUse);
 
@@ -133,6 +143,9 @@ public sealed class Pool : IAsyncDisposable, IDisposable
             {
                 conn = await TriCoreClient.ConnectAsync(_host, _port, _user, _secret, _clientName, cancellationToken, _tls)
                     .ConfigureAwait(false);
+                conn.FollowLeader = FollowLeader;
+                conn.LeaderRetries = LeaderRetries;
+                conn.LeaderRetryDelay = LeaderRetryDelay;
             }
             catch
             {

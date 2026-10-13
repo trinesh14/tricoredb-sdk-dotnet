@@ -249,9 +249,10 @@ public sealed partial class TriCoreClient
     /// it on Query.
     /// </summary>
     /// <remarks>
-    /// <c>_txnOpen</c> follows what the server answered. Every COMMIT/ROLLBACK reply — a
-    /// refusal included — means the block is over, because the server ends it either way; the
-    /// one exception is a request that never left this process, which is what
+    /// <c>_txnOpen</c> follows what the server answered. A COMMIT/ROLLBACK reply means the
+    /// block is over — a refusal included, because the server ends it either way — unless the
+    /// reply carries <c>nested_depth</c>, which says only a nested block ended. The one
+    /// exception is a request that never left this process, which is what
     /// <see cref="RequestNotSentException"/> names.
     /// </remarks>
     private async Task<TransactionResult> TxnControlAsync(
@@ -268,8 +269,12 @@ public sealed partial class TriCoreClient
                 _txnOpen = false;
             throw;
         }
-        _txnOpen = keyword == "BEGIN";
-        return TransactionResult.Parse(Wire.Json(resp));
+        var result = TransactionResult.Parse(Wire.Json(resp));
+        // A BEGIN inside an open block opens a nested one, and the COMMIT or ROLLBACK
+        // that answers it ends only that: the server says so with `nested_depth`, and
+        // the outer block is still open either way.
+        _txnOpen = result.NestedDepth is not null || keyword == "BEGIN";
+        return result;
     }
 
     /// <summary>
@@ -405,9 +410,21 @@ public readonly record struct SqlStatement(string Sql, params object?[] Args)
 public readonly record struct TransactionResult(
     long Statements, long CommittedWrites, long DiscardedWrites, string Outcome)
 {
+    /// <summary>
+    /// How many nested blocks are open after this statement, when it opened or ended one;
+    /// null when it began or ended the transaction itself. A server from 0.1.0-rc.3 opens a
+    /// nested block, backed by a savepoint, for a <c>BEGIN</c> inside an open transaction:
+    /// its <c>COMMIT</c> releases it and its <c>ROLLBACK</c> undoes only that block. Such an
+    /// answer carries no outcome, so <see cref="Outcome"/> reads "unknown".
+    /// </summary>
+    public long? NestedDepth { get; init; }
+
     internal static TransactionResult Parse(System.Text.Json.JsonElement e) => new(
         Wire.NumOr(e, "statements", 0),
         Wire.NumOr(e, "committed_writes", 0),
         Wire.NumOr(e, "discarded_writes", 0),
-        Wire.OptStr(e, "transaction") ?? "unknown");
+        Wire.OptStr(e, "transaction") ?? "unknown")
+    {
+        NestedDepth = Wire.OptNum(e, "nested_depth"),
+    };
 }

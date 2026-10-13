@@ -111,17 +111,48 @@ public class SessionTransactionTests
     }
 
     [LiveFact]
-    public async Task A_nested_begin_is_refused_and_the_block_survives()
+    public async Task A_nested_begin_opens_a_block_whose_rollback_undoes_only_itself()
+    {
+        var (db, t) = await SetupAsync();
+        await using var _ = db;
+        await using var other = await _server.ConnectAsync();
+        await db.BeginAsync();
+        await db.ExecuteAsync($"INSERT INTO {t} VALUES (6, 600)");
+
+        var inner = await db.BeginAsync();
+        Assert.Equal(1, inner.NestedDepth);
+        await db.ExecuteAsync($"INSERT INTO {t} VALUES (7, 700)");
+        Assert.Equal(2, await CountAsync(db, t));
+
+        var undone = await db.RollbackAsync();
+        Assert.Equal(0, undone.NestedDepth);
+        Assert.True(db.InTransaction, "rolling back the nested block leaves the outer one open");
+        var rows = await db.QueryAsync($"SELECT id FROM {t}");
+        Assert.Equal(new[] { "6" }, rows.Select(r => r[0]));
+        Assert.Equal(0, await CountAsync(other, t));
+
+        var committed = await db.CommitAsync();
+        Assert.Equal("committed", committed.Outcome);
+        Assert.Null(committed.NestedDepth);
+        Assert.False(db.InTransaction);
+        var seen = await other.QueryAsync($"SELECT id, v FROM {t}");
+        Assert.Equal(new[] { "6", "600" }, Assert.Single(seen));
+    }
+
+    [LiveFact]
+    public async Task A_nested_commit_keeps_the_outer_block_open_and_its_rollback_undoes_both()
     {
         var (db, t) = await SetupAsync();
         await using var _ = db;
         await db.BeginAsync();
-        await db.ExecuteAsync($"INSERT INTO {t} VALUES (6, 600)");
-        var e = await Assert.ThrowsAsync<TriCoreException>(() => db.BeginAsync());
-        Assert.Contains("`BEGIN` is refused", e.Message);
-        Assert.Contains("already open", e.Message);
+        await db.ExecuteAsync($"INSERT INTO {t} VALUES (8, 800)");
+        await db.BeginAsync();
+        await db.ExecuteAsync($"INSERT INTO {t} VALUES (9, 900)");
+        Assert.Equal(0, (await db.CommitAsync()).NestedDepth);
         Assert.True(db.InTransaction);
-        await db.RollbackAsync();
+        Assert.Equal(2, await CountAsync(db, t));
+        Assert.Equal("rolled_back", (await db.RollbackAsync()).Outcome);
+        Assert.False(db.InTransaction);
         Assert.Equal(0, await CountAsync(db, t));
     }
 

@@ -58,6 +58,15 @@ older server.
 - `TriCoreClient.RequestTxn`: the document or graph transaction every request from the
   client runs inside. Committing or rolling that transaction back clears it.
 
+### Changed
+
+- A `BEGIN` inside an open session transaction is no longer refused by the server: from
+  0.1.0-rc.3 it opens a nested block backed by a savepoint, whose `COMMIT` releases it and
+  whose `ROLLBACK` undoes only that block. `InTransaction` now stays true until the outer
+  block ends (it used to read false after a nested `COMMIT` or `ROLLBACK`), and
+  `TransactionResult.NestedDepth` reports how many nested blocks remain open. The live
+  test that pinned the old refusal now checks the nested behaviour.
+
 ### Notes
 
 - A wide diagnostic answer (`CacheStatsAsync`, `DocumentExplainAsync`, `GraphStatsAsync`,

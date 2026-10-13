@@ -203,6 +203,218 @@ public sealed partial class TriCoreClient
         return DocumentStats.Parse(Wire.Json(resp));
     }
 
+    // -- added for server 0.1.0-rc.3 ---------------------------------------------------
+    //
+    // An older server answers each of these with an error naming the unknown operation.
+
+    /// <summary>Swap a document's whole body for a new one: after a replace the stored body is exactly the
+    /// document given, plus its id. With upsert, a missing document is created rather than refused.
+    /// expectedVersion applies the write only if the document's version is still that (a versioned
+    /// collection only).</summary>
+    public async Task<DocumentReplaceResult> DocumentReplaceAsync(
+        string collection, string id, IReadOnlyDictionary<string, object?> document, bool upsert = false,
+        ReturnDocument returnDocument = ReturnDocument.None, long? expectedVersion = null,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+            ["id"] = Wire.Require(id, nameof(id)),
+            ["document"] = Wire.ObjectNode(Wire.RequireNotNull(document, nameof(document))),
+            ["upsert"] = upsert,
+            ["return"] = returnDocument.Wire(),
+            ["expected_version"] = expectedVersion,
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "Replace", body), database, cancellationToken).ConfigureAwait(false);
+        return DocumentReplaceResult.Parse(Wire.Json(resp));
+    }
+
+    /// <summary>Insert several documents as one atomic batch: either every document lands or none does. Each
+    /// document's id is its own _id when it carries one and is generated otherwise. Returns the
+    /// ids, in order.</summary>
+    public async Task<IReadOnlyList<string>> DocumentInsertManyAsync(
+        string collection, IEnumerable<IReadOnlyDictionary<string, object?>> documents,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+            ["documents"] = Wire.Array(documents, d => Wire.ObjectNode(d), nameof(documents)),
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "InsertMany", body), database, cancellationToken).ConfigureAwait(false);
+        return Wire.Strings(Wire.Json(resp), "ids");
+    }
+
+    /// <summary>Delete every document matching the filter, in one atomic batch. Returns how many were
+    /// deleted.</summary>
+    public async Task<long> DocumentDeleteManyAsync(
+        string collection, DocumentFilter filter,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+            ["filter"] = Wire.RequireNotNull(filter, nameof(filter)).ToWire(),
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "DeleteMany", body), database, cancellationToken).ConfigureAwait(false);
+        return Wire.Num(Wire.Json(resp), "deleted");
+    }
+
+    /// <summary>Move a collection, with its documents and indexes, to a new name in one atomic batch.
+    /// Refused when the new name already exists.</summary>
+    public Task<Response> DocumentRenameCollectionAsync(
+        string collection, string to,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+            ["to"] = Wire.Require(to, nameof(to)),
+        };
+        return RequestAsync(Wire.Op("Document", "RenameCollection", body), database, cancellationToken);
+    }
+
+    /// <summary>Delete the documents a TTL index says have expired, now.</summary>
+    public async Task<DocumentPurgeResult> DocumentPurgeExpiredAsync(
+        string collection,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "PurgeExpired", body), database, cancellationToken).ConfigureAwait(false);
+        return DocumentPurgeResult.Parse(Wire.Json(resp));
+    }
+
+    /// <summary>Run a find and describe how it ran instead of returning its documents: the plan, the index,
+    /// why it scanned, the estimate, records examined and returned, and the time taken. Returned as
+    /// the server's own JSON object.</summary>
+    public async Task<IReadOnlyDictionary<string, object?>> DocumentExplainAsync(
+        string collection, DocumentFilter filter, int? limit = null, IEnumerable<SortKey>? sort = null,
+        int? skip = null,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+            ["filter"] = Wire.RequireNotNull(filter, nameof(filter)).ToWire(),
+            ["limit"] = limit,
+            ["sort"] = Wire.Array(sort, Wire.SortKeyInput, nameof(sort)),
+            ["skip"] = skip,
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "Explain", body), database, cancellationToken).ConfigureAwait(false);
+        return Wire.ToDictionary(Wire.Json(resp));
+    }
+
+    /// <summary>Open a transaction spanning requests and return its id. Each later request that carries the
+    /// id reads and writes inside it, seeing its own writes and nobody else's since it began.
+    /// Snapshot isolation, or serializable with its reads validated at commit.</summary>
+    public async Task<string> DocumentBeginTransactionAsync(
+        bool serializable = false,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["serializable"] = serializable,
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "BeginTransaction", body), database, cancellationToken).ConfigureAwait(false);
+        return Wire.Str(Wire.Json(resp), "txn");
+    }
+
+    /// <summary>Commit a transaction: every write lands as one atomic batch, or a conflict is returned and
+    /// nothing lands. Returns how many writes were applied.</summary>
+    public async Task<long> DocumentCommitTransactionAsync(
+        string txn,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        Wire.Require(txn, nameof(txn));
+        try
+        {
+            var resp = await RequestAsync(Wire.UnitOp("Document", "CommitTransaction"), database, txn, cancellationToken).ConfigureAwait(false);
+            return Wire.Num(Wire.Json(resp), "writes");
+        }
+        finally
+        {
+            if (RequestTxn == txn) RequestTxn = null;
+        }
+    }
+
+    /// <summary>Discard a transaction and everything written inside it.</summary>
+    public async Task<Response> DocumentRollbackTransactionAsync(
+        string txn,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        Wire.Require(txn, nameof(txn));
+        try
+        {
+            var resp = await RequestAsync(Wire.UnitOp("Document", "RollbackTransaction"), database, txn, cancellationToken).ConfigureAwait(false);
+            return resp;
+        }
+        finally
+        {
+            if (RequestTxn == txn) RequestTxn = null;
+        }
+    }
+
+    /// <summary>Rebuild one index from the stored documents; its entries are replaced in one batch.</summary>
+    public async Task<DocumentIndexRebuild> DocumentRebuildIndexAsync(
+        string collection, string indexName,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+            ["index_name"] = Wire.Require(indexName, nameof(indexName)),
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "RebuildIndex", body), database, cancellationToken).ConfigureAwait(false);
+        return DocumentIndexRebuild.Parse(Wire.Json(resp));
+    }
+
+    /// <summary>Set a collection's options, replacing any it had. Refused when an existing document would
+    /// break the new schema. Returns how many stored documents were checked.</summary>
+    public async Task<long> DocumentSetCollectionOptionsAsync(
+        string collection, CollectionOptions options,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+            ["options"] = Wire.RequireNotNull(options, nameof(options)).ToWire(),
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "SetCollectionOptions", body), database, cancellationToken).ConfigureAwait(false);
+        return Wire.Num(Wire.Json(resp), "documents_checked");
+    }
+
+    /// <summary>A collection's options: its schema, defaults and whether it keeps versions.</summary>
+    public async Task<CollectionOptions> DocumentGetCollectionOptionsAsync(
+        string collection,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "GetCollectionOptions", body), database, cancellationToken).ConfigureAwait(false);
+        return CollectionOptions.Parse(Wire.Field(Wire.Json(resp), "options"));
+    }
+
+    /// <summary>Many inserts, updates, replaces and deletes on one collection, applied in order as one
+    /// atomic batch: every operation lands or none does. A later operation sees the effect of an
+    /// earlier one on the same id.</summary>
+    public async Task<BulkWriteResult> DocumentBulkWriteAsync(
+        string collection, IEnumerable<BulkOp> ops,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = new JsonObject
+        {
+            ["collection"] = Wire.Require(collection, nameof(collection)),
+            ["ops"] = Wire.Array(ops, x => x.ToWire(), nameof(ops)),
+        };
+        var resp = await RequestAsync(Wire.Op("Document", "BulkWrite", body), database, cancellationToken).ConfigureAwait(false);
+        return BulkWriteResult.Parse(Wire.Json(resp));
+    }
+
     private static JsonObject CollectionId(string collection, string id) => new()
     {
         ["collection"] = Wire.Require(collection, nameof(collection)),

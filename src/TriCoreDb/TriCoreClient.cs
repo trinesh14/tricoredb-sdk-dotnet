@@ -28,7 +28,7 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
     /// major. The two move for different reasons, and collapsing them would make
     /// one a silent proxy for the other.
     /// </remarks>
-    public const string SdkVersion = "0.2.0";
+    public const string SdkVersion = "0.3.0";
 
     /// <summary>
     /// This SDK understands a request-scoped correlation id, which the server
@@ -453,6 +453,16 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
     /// </summary>
     public TimeSpan? RequestTimeout { get; set; }
 
+    /// <summary>
+    /// The transaction every request from this client runs inside, or null for none.
+    ///
+    /// Set it to the id <c>DocumentBeginTransactionAsync</c> or
+    /// <c>GraphBeginTransactionAsync</c> returned and each later request carries it, so it
+    /// reads and writes inside that transaction. Committing or rolling that transaction
+    /// back clears it.
+    /// </summary>
+    public string? RequestTxn { get; set; }
+
     /// <summary>The <c>request_id</c> most recently sent. Pass it to
     /// <see cref="CancelAsync"/> from a second connection to stop a running statement.</summary>
     public string? LastRequestId { get; private set; }
@@ -481,7 +491,12 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Send a raw operation. The typed helpers below all funnel through here.</summary>
-    public async Task<Response> RequestAsync(JsonNode op, string database = "main", CancellationToken cancellationToken = default)
+    public Task<Response> RequestAsync(JsonNode op, string database = "main", CancellationToken cancellationToken = default) =>
+        RequestAsync(op, database, RequestTxn, cancellationToken);
+
+    /// <summary>Send an operation inside the transaction <paramref name="txn"/>, whatever
+    /// <see cref="RequestTxn"/> says.</summary>
+    internal async Task<Response> RequestAsync(JsonNode op, string database, string? txn, CancellationToken cancellationToken)
     {
         var id = Interlocked.Increment(ref _requestCounter);
         // See NextConnectionPrefix: the prefix is what keeps a CANCEL naming one
@@ -494,8 +509,13 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
             ["database"] = database,
             ["op"] = op,
         };
-        if (RequestTimeout is { } timeout)
-            payload["options"] = new JsonObject { ["timeout_ms"] = (long)timeout.TotalMilliseconds };
+        if (RequestTimeout is not null || txn is not null)
+        {
+            var options = new JsonObject();
+            if (RequestTimeout is { } timeout) options["timeout_ms"] = (long)timeout.TotalMilliseconds;
+            if (txn is not null) options["txn"] = txn;
+            payload["options"] = options;
+        }
 
         var pause = LeaderRetryDelay;
         for (var retried = 0; ; retried++)

@@ -191,20 +191,61 @@ Every method takes an optional trailing `database` (default `"main"`) and a
   `CacheHLenAsync`) and streams (`CacheXAddAsync` … `CacheXTrimAsync`). Values are `byte[]`,
   and the `*Text` overloads handle UTF-8. A miss returns `null`, which is distinct from an
   empty value.
+- **Cache, server 0.1.0-rc.3 and later**: sorted sets (`CacheZAddAsync`,
+  `CacheZRangeAsync`, `CacheZRangeByScoreAsync`, …), locks with fencing tokens
+  (`CacheLockAcquireAsync`, `CacheLockRenewAsync`, `CacheLockReleaseAsync`), bitmaps
+  (`CacheSetBitAsync` … `CacheBitOpAsync`), HyperLogLog (`CachePfAddAsync`,
+  `CachePfCountAsync`, `CachePfMergeAsync`), `CacheMGetAsync` / `CacheMSetAsync`,
+  `CacheSetIfAsync`, `CacheCompareAndSwapAsync`, `CacheGetDelAsync`, `CacheGetSetAsync`,
+  `CacheGetExAsync`, stale-while-revalidate reads (`CacheSetFreshAsync`,
+  `CacheGetFreshAsync`), blocking pops (`CacheBLPopAsync`, `CacheBRPopAsync`), set algebra
+  (`CacheSUnionAsync`, `CacheSInterAsync`, `CacheSDiffAsync`), pipelines, transactions and
+  scripts built from `CacheCommand`, and Pub/Sub by polling (`CachePublishAsync`,
+  `CachePollAsync`).
 - **Documents**: collections, `DocumentInsertAsync`, `DocumentFindAsync` with
   `DocumentFilter`, `DocumentUpdateManyAsync` with `DocumentUpdate`, secondary indexes, and
   `DocumentAggregateAsync` with `AggregateStage`.
+- **Documents, server 0.1.0-rc.3 and later**: `DocumentReplaceAsync`,
+  `DocumentInsertManyAsync`, `DocumentDeleteManyAsync`, `DocumentBulkWriteAsync` with
+  `BulkOp`, `DocumentExplainAsync`, collection options (a schema, defaults and versions,
+  as `CollectionOptions`), and transactions spanning requests.
 - **Vectors**: `VectorCreateCollectionAsync` (cosine, dot or l2), upsert, get, delete,
   `VectorSearchAsync` with metadata filters, describe and list.
+- **Vectors, server 0.1.0-rc.3 and later**: `VectorUpsertManyAsync`,
+  `VectorSearchBatchAsync`, `VectorSearchMultiAsync`, `VectorSearchByExamplesAsync`,
+  filters (`VectorCountAsync`, `VectorDeleteByFilterAsync`, `VectorUpdateByFilterAsync`),
+  named vectors, aliases, the built-in embedder (`VectorEmbedAsync`,
+  `VectorUpsertTextAsync`) and index maintenance.
 - **Graph**: nodes, edges, neighbours, traversal, `GraphShortestPathAsync`,
   `GraphWeightedShortestPathAsync`, degree, paging, and `GraphQueryAsync` for the read-only
   Cypher subset.
+- **Graph, server 0.1.0-rc.3 and later**: `GraphAddManyAsync` / `GraphRemoveManyAsync`,
+  in-place updates, `GraphDfsAsync`, `GraphSubgraphAsync`, `GraphKShortestPathsAsync`,
+  `GraphAllPathsAsync`, algorithms (components, cycles, centrality, communities,
+  triangles, similarity, PageRank), indexes and constraints with `GraphFindNodesAsync`,
+  Cypher writes through `GraphExecuteAsync`, and graph transactions.
 - **LLM**: `LlmContextAsync` and `LlmSchemaAsync` render read-only context as TOON, JSON,
   Markdown or native output.
 - **Admin**: `AdminPingAsync` and `AdminStatusAsync` (these need `[modules] cluster = true`).
   `PingAsync` is a transport-level liveness check.
 
 `RequestAsync(JsonObject op)` sends any raw operation.
+
+The methods marked "server 0.1.0-rc.3 and later" are answered with an error, raised as
+`TriCoreException`, by an older server.
+
+### Document and graph transactions
+
+A transaction is named by an id, and a request runs inside it when it carries that id.
+`RequestTxn` puts the id on every request the client sends until the transaction ends:
+
+```csharp
+var txn = await db.DocumentBeginTransactionAsync();
+db.RequestTxn = txn;
+await db.DocumentInsertAsync("orders", order);
+await db.DocumentUpdateOneAsync("stock", "sku-1", DocumentUpdate.Inc("held", 1));
+await db.DocumentCommitTransactionAsync(txn);   // clears RequestTxn
+```
 
 ## Errors
 

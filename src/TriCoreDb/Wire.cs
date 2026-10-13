@@ -287,6 +287,122 @@ internal static class Wire
         return arr;
     }
 
+    // -- the richer operations --------------------------------------------------------------
+
+    /// <summary>The <c>CacheValues</c> payload: one entry per requested key, null on a miss.</summary>
+    internal static IReadOnlyList<byte[]?> CacheValues(Response resp)
+    {
+        if (resp.Data.ValueKind == JsonValueKind.Object &&
+            resp.Data.TryGetProperty("CacheValues", out var v) &&
+            v.ValueKind == JsonValueKind.Array)
+        {
+            var list = new List<byte[]?>(v.GetArrayLength());
+            foreach (var el in v.EnumerateArray())
+                list.Add(el.ValueKind == JsonValueKind.Null ? null : Bytes(el));
+            return list;
+        }
+        throw new ProtocolException($"expected CacheValues, got {Kind(resp.Data)}");
+    }
+
+    /// <summary>A number the server sends as null, or leaves out, when there is none.</summary>
+    internal static long? OptNum(JsonElement obj, string name)
+    {
+        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out var v)) return null;
+        return v.ValueKind == JsonValueKind.Number ? v.GetInt64() : null;
+    }
+
+    internal static double? OptDbl(JsonElement obj, string name)
+    {
+        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out var v)) return null;
+        return v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+    }
+
+    /// <summary>An object field, or null when it is absent or not an object.</summary>
+    internal static JsonElement? OptElement(JsonElement obj, string name)
+    {
+        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out var v)) return null;
+        return v.ValueKind == JsonValueKind.Object ? v : null;
+    }
+
+    internal static Dictionary<string, object?>? OptObj(JsonElement obj, string name) =>
+        OptElement(obj, name) is { } v ? ToDictionary(v) : null;
+
+    internal static float[] FloatsOf(JsonElement v)
+    {
+        if (v.ValueKind != JsonValueKind.Array)
+            throw new ProtocolException($"expected a vector, got {v.ValueKind}");
+        var arr = new float[v.GetArrayLength()];
+        int i = 0;
+        foreach (var el in v.EnumerateArray()) arr[i++] = (float)el.GetDouble();
+        return arr;
+    }
+
+    /// <summary>A list argument on the wire. A null list is sent empty, which is what the
+    /// server's own default for a list field is.</summary>
+    internal static JsonArray Array<T>(IEnumerable<T>? values, Func<T, JsonNode?> wire, string name)
+    {
+        var arr = new JsonArray();
+        if (values is null) return arr;
+        foreach (var v in values)
+            arr.Add(wire(v ?? throw new ArgumentException($"{name} must not contain null", name)));
+        return arr;
+    }
+
+    internal static JsonArray StringArray(IEnumerable<string>? values, string name) =>
+        Array(values, s => JsonValue.Create(s), name);
+
+    internal static JsonArray FloatArray(IReadOnlyList<float> vector, string name)
+    {
+        var arr = new JsonArray();
+        foreach (var f in RequireNotNull(vector, name)) arr.Add(f);
+        return arr;
+    }
+
+    internal static JsonObject VectorMap(IReadOnlyDictionary<string, IReadOnlyList<float>> vectors, string name)
+    {
+        var obj = new JsonObject();
+        foreach (var kv in RequireNotNull(vectors, name)) obj[kv.Key] = FloatArray(kv.Value, name);
+        return obj;
+    }
+
+    /// <summary>An <c>Option&lt;(a, b)&gt;</c> field: both ends or neither.</summary>
+    internal static JsonNode? Pair(long? first, long? second, string name)
+    {
+        if (first is null && second is null) return null;
+        if (first is null || second is null)
+            throw new ArgumentException($"{name} needs both of its values, or neither", name);
+        return new JsonArray(first.Value, second.Value);
+    }
+
+    internal static JsonNode NodeInput(GraphNode n) => new JsonObject
+    {
+        ["id"] = Require(n.Id, "id"),
+        ["labels"] = StringArray(n.Labels, "labels"),
+        ["properties"] = n.Properties is null ? new JsonObject() : ObjectNode(n.Properties),
+    };
+
+    internal static JsonNode EdgeInput(GraphEdge e) => new JsonObject
+    {
+        ["id"] = Require(e.Id, "id"),
+        ["from"] = Require(e.From, "from"),
+        ["to"] = Require(e.To, "to"),
+        ["label"] = RequireNotNull(e.Label, "label"),
+        ["properties"] = e.Properties is null ? new JsonObject() : ObjectNode(e.Properties),
+    };
+
+    internal static JsonNode ItemInput(VectorItem v) => new JsonObject
+    {
+        ["id"] = Require(v.Id, "id"),
+        ["vector"] = FloatArray(v.Vector, "vector"),
+        ["metadata"] = v.Metadata is null ? new JsonObject() : ObjectNode(v.Metadata),
+    };
+
+    internal static JsonNode SortKeyInput(SortKey k) => new JsonObject
+    {
+        ["field"] = Require(k.Field, "field"),
+        ["descending"] = k.Descending,
+    };
+
     // -- argument checking -----------------------------------------------------------------
 
     internal static string Require(string? value, string name) =>

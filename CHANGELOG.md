@@ -4,6 +4,75 @@ All notable changes to the `TriCoreDb` NuGet package are recorded here. The form
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-10-13
+
+### Added
+
+A typed method for each of the 116 operations the server gained after 0.1.0-rc.2. **They
+need `tricore-server` 0.1.0-rc.3 or later; an older server answers each of them with an
+error**, raised as `TriCoreException`. Everything that was in 0.2.0 still works against an
+older server.
+
+- **Cache** (53): sorted sets (`CacheZAddAsync` ... `CacheZIncrByAsync`), locks with
+  fencing tokens (`CacheLockAcquireAsync`, `CacheLockRenewAsync`, `CacheLockReleaseAsync`),
+  bitmaps (`CacheSetBitAsync` ... `CacheBitOpAsync`), HyperLogLog (`CachePfAddAsync`,
+  `CachePfCountAsync`, `CachePfMergeAsync`), many keys at once (`CacheMGetAsync`,
+  `CacheMSetAsync`, `CacheWarmAsync`), conditional and atomic writes (`CacheSetIfAsync`,
+  `CacheCompareAndSwapAsync`, `CacheGetDelAsync`, `CacheGetSetAsync`, `CacheGetExAsync`,
+  `CacheAppendAsync`, `CacheExpireAtAsync`, `CacheHIncrByAsync`), stale-while-revalidate
+  (`CacheSetFreshAsync`, `CacheGetFreshAsync`, `CacheSetMissingAsync`), list and set
+  additions (`CacheLMoveAsync`, `CacheLTrimAsync`, `CacheBLPopAsync`, `CacheBRPopAsync`,
+  `CacheSUnionAsync`, `CacheSInterAsync`, `CacheSDiffAsync`, `CacheSRandMemberAsync`),
+  batches (`CachePipelineAsync`, `CacheTransactionAsync`, `CacheScriptLoadAsync`,
+  `CacheScriptRunAsync`, built from `CacheCommand`), Pub/Sub by polling
+  (`CachePublishAsync`, `CachePollAsync`), namespace limits, `CacheStatsAsync`,
+  `CacheHotKeysAsync`, `CachePurgeExpiredAsync` and `CacheFlushDatabaseAsync`.
+- **Documents** (13): `DocumentReplaceAsync`, `DocumentInsertManyAsync`,
+  `DocumentDeleteManyAsync`, `DocumentBulkWriteAsync` (a list of `BulkOp.Insert`,
+  `BulkOp.UpdateOne`, `BulkOp.Replace` and `BulkOp.Delete`), `DocumentExplainAsync`,
+  `DocumentRenameCollectionAsync`, `DocumentPurgeExpiredAsync`, `DocumentRebuildIndexAsync`,
+  collection options (`DocumentSetCollectionOptionsAsync`,
+  `DocumentGetCollectionOptionsAsync`, `CollectionOptions`) and transactions spanning
+  requests (`DocumentBeginTransactionAsync`, `DocumentCommitTransactionAsync`,
+  `DocumentRollbackTransactionAsync`).
+- **Vectors** (21): `VectorUpsertManyAsync`, `VectorDeleteManyAsync`,
+  `VectorSearchBatchAsync`, `VectorSearchMultiAsync`, `VectorSearchByExamplesAsync`,
+  `VectorDeleteByFilterAsync`, `VectorUpdateByFilterAsync`, `VectorCountAsync`, named
+  vectors (`VectorAddNamedVectorAsync`, `VectorUpsertNamedAsync`), aliases
+  (`VectorSetAliasAsync`, `VectorListAliasesAsync`), the built-in embedder
+  (`VectorEmbedAsync`, `VectorUpsertTextAsync`), `VectorListPartitionsAsync`,
+  `VectorRenameCollectionAsync`, `VectorCopyCollectionAsync`,
+  `VectorSetCollectionConfigAsync`, `VectorRebuildIndexAsync`, `VectorIndexStatsAsync` and
+  `VectorMeasureRecallAsync`.
+- **Graph** (29): `GraphAddManyAsync`, `GraphRemoveManyAsync`, `GraphUpdateNodeAsync`,
+  `GraphUpdateEdgeAsync`, `GraphCopyAsync`, `GraphImportCsvAsync`, `GraphDfsAsync`,
+  `GraphSubgraphAsync`, `GraphKShortestPathsAsync`, `GraphAllPathsAsync`,
+  `GraphConnectedComponentsAsync`, `GraphDetectCycleAsync`, `GraphCentralityAsync`,
+  `GraphCommunitiesAsync`, `GraphTriangleCountAsync`, `GraphNodeSimilarityAsync`,
+  `GraphPageRankAsync`, `GraphStatsAsync`, `GraphSchemaAsync`,
+  `GraphCheckConsistencyAsync`, indexes and constraints (`GraphCreateNodeIndexAsync`,
+  `GraphCreateConstraintAsync`, `GraphDropSchemaObjectAsync`,
+  `GraphListSchemaObjectsAsync`, `GraphFindNodesAsync`), Cypher writes
+  (`GraphExecuteAsync`) and graph transactions (`GraphBeginTransactionAsync`,
+  `GraphCommitTransactionAsync`, `GraphRollbackTransactionAsync`).
+- `TriCoreClient.RequestTxn`: the document or graph transaction every request from the
+  client runs inside. Committing or rolling that transaction back clears it.
+
+### Notes
+
+- A wide diagnostic answer (`CacheStatsAsync`, `DocumentExplainAsync`, `GraphStatsAsync`,
+  `GraphSchemaAsync`, `GraphCheckConsistencyAsync`, `GraphExecuteAsync`,
+  `GraphCommitTransactionAsync`, and the vector index reports) comes back as the server's
+  own JSON object rather than a record, because its fields depend on the server's
+  configuration and on what it found.
+- `CacheHotKeysAsync` returns the server's JSON undecoded. The server refuses it unless
+  `[cache] hot_keys` is above zero, and it was not exercised against a server that has it
+  on.
+- `VectorSearchOptions` carries the search settings this driver names; the server's
+  remaining search settings can be sent with `RequestAsync`.
+- JSON cannot carry an infinite number, so an open end of a score range is
+  `ScoreBound.Min` or `ScoreBound.Max`, the largest finite doubles.
+
 ## [0.2.0] - 2026-09-17
 
 ### Added

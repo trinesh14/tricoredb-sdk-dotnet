@@ -56,6 +56,82 @@ public enum VectorQuantization
 
 internal static class EnumWire
 {
+    internal static string Wire(this CacheSetCondition v) => v switch
+    {
+        CacheSetCondition.Always => "Always",
+        CacheSetCondition.IfAbsent => "IfAbsent",
+        CacheSetCondition.IfPresent => "IfPresent",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
+    internal static string Wire(this CacheBitOp v) => v switch
+    {
+        CacheBitOp.And => "And",
+        CacheBitOp.Or => "Or",
+        CacheBitOp.Xor => "Xor",
+        CacheBitOp.Not => "Not",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
+    internal static string Wire(this CacheListEnd v) => v switch
+    {
+        CacheListEnd.Left => "Left",
+        CacheListEnd.Right => "Right",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
+    internal static string Wire(this ReturnDocument v) => v switch
+    {
+        ReturnDocument.None => "None",
+        ReturnDocument.Before => "Before",
+        ReturnDocument.After => "After",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
+    internal static string Wire(this VectorFusion v) => v switch
+    {
+        VectorFusion.Rrf => "rrf",
+        VectorFusion.Max => "max",
+        VectorFusion.Mean => "mean",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
+    internal static string Wire(this GraphComponentKind v) => v switch
+    {
+        GraphComponentKind.Weak => "weak",
+        GraphComponentKind.Strong => "strong",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
+    internal static string Wire(this GraphCentralityMeasure v) => v switch
+    {
+        GraphCentralityMeasure.Betweenness => "betweenness",
+        GraphCentralityMeasure.Closeness => "closeness",
+        GraphCentralityMeasure.Eigenvector => "eigenvector",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
+    internal static string Wire(this GraphSimilarityMetric v) => v switch
+    {
+        GraphSimilarityMetric.Jaccard => "jaccard",
+        GraphSimilarityMetric.Overlap => "overlap",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
+    internal static string Wire(this GraphConstraintKind v) => v switch
+    {
+        GraphConstraintKind.Unique => "unique",
+        GraphConstraintKind.Required => "required",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
+    internal static string Wire(this GraphConstraintTarget v) => v switch
+    {
+        GraphConstraintTarget.Node => "node",
+        GraphConstraintTarget.Edge => "edge",
+        _ => throw new ArgumentOutOfRangeException(nameof(v)),
+    };
+
     internal static string Wire(this VectorMetric m) => m switch
     {
         VectorMetric.Cosine => "cosine",
@@ -278,3 +354,590 @@ public sealed record StreamEntry(string Id, IReadOnlyList<KeyValuePair<byte[], b
 
 /// <summary>A live key in a namespace, with its remaining TTL if it has one.</summary>
 public sealed record CacheKeyInfo(string Key, long? TtlMs);
+
+// -- added for server 0.1.0-rc.3 ---------------------------------------------------------
+
+/// <summary>When a conditional cache write is allowed to proceed.</summary>
+public enum CacheSetCondition
+{
+    /// <summary>Write unconditionally.</summary>
+    Always,
+    /// <summary>Write only if the key is absent. An expired key counts as absent.</summary>
+    IfAbsent,
+    /// <summary>Write only if the key is already present and live.</summary>
+    IfPresent,
+}
+
+/// <summary>The bitwise operation a cache BitOp applies across its sources.</summary>
+public enum CacheBitOp
+{
+    /// <summary>Bitwise AND of every source.</summary>
+    And,
+    /// <summary>Bitwise OR of every source.</summary>
+    Or,
+    /// <summary>Bitwise XOR of every source.</summary>
+    Xor,
+    /// <summary>Bitwise NOT. Takes exactly one source.</summary>
+    Not,
+}
+
+/// <summary>Which end of a list an element leaves or joins.</summary>
+public enum CacheListEnd
+{
+    /// <summary>The head of the list.</summary>
+    Left,
+    /// <summary>The tail of the list.</summary>
+    Right,
+}
+
+/// <summary>Whether a by-id document write hands back the document it touched, and which version of it.</summary>
+public enum ReturnDocument
+{
+    /// <summary>Return no document. The default.</summary>
+    None,
+    /// <summary>The document as it was before the write. Absent when there was none.</summary>
+    Before,
+    /// <summary>The document as it is after the write.</summary>
+    After,
+}
+
+/// <summary>How a multi-vector search combines its queries' rankings.</summary>
+public enum VectorFusion
+{
+    /// <summary>Reciprocal rank fusion. The default.</summary>
+    Rrf,
+    /// <summary>The best score any query gave the vector.</summary>
+    Max,
+    /// <summary>The mean score over all queries.</summary>
+    Mean,
+}
+
+/// <summary>Which connectivity connected components group nodes by.</summary>
+public enum GraphComponentKind
+{
+    /// <summary>Connected ignoring edge direction. The default.</summary>
+    Weak,
+    /// <summary>Mutually reachable following edge direction.</summary>
+    Strong,
+}
+
+/// <summary>Which centrality to compute.</summary>
+public enum GraphCentralityMeasure
+{
+    /// <summary>The share of shortest paths between other nodes that pass through a node.</summary>
+    Betweenness,
+    /// <summary>How near a node is to the nodes it can reach.</summary>
+    Closeness,
+    /// <summary>A node is central when central nodes point at it.</summary>
+    Eigenvector,
+}
+
+/// <summary>How node similarity scores two neighbour sets.</summary>
+public enum GraphSimilarityMetric
+{
+    /// <summary>Shared neighbours over all neighbours of either node. The default.</summary>
+    Jaccard,
+    /// <summary>Shared neighbours over the smaller neighbour set.</summary>
+    Overlap,
+}
+
+/// <summary>What a graph constraint enforces.</summary>
+public enum GraphConstraintKind
+{
+    /// <summary>No two records share a value of the property.</summary>
+    Unique,
+    /// <summary>Every record has the property, and not as null.</summary>
+    Required,
+}
+
+/// <summary>What a graph constraint's label names.</summary>
+public enum GraphConstraintTarget
+{
+    /// <summary>Node labels. The default.</summary>
+    Node,
+    /// <summary>Relationship (edge) labels.</summary>
+    Edge,
+}
+
+/// <summary>What a stale-while-revalidate cache read found.</summary>
+/// <param name="State">fresh, stale, missing (a cached absence) or miss.</param>
+/// <param name="Value">the value when it is valid UTF-8.</param>
+/// <param name="ValueHex">the value in hexadecimal when it is not valid UTF-8.</param>
+/// <param name="Refresh">this caller holds the refresh lease of a stale value.</param>
+/// <param name="Lease">this caller should compute the missing value.</param>
+/// <param name="RetryAfterMs">how long another caller's lease still has to run.</param>
+public sealed record CacheFreshRead(
+    string State,
+    string? Value,
+    string? ValueHex,
+    bool Refresh,
+    bool Lease,
+    long? RetryAfterMs)
+{
+    internal static CacheFreshRead Parse(JsonElement e) =>
+        new(Wire.Str(e, "state"),
+            Wire.OptStr(e, "value"),
+            Wire.OptStr(e, "valueHex"),
+            Wire.BoolOr(e, "refresh", false),
+            Wire.BoolOr(e, "lease", false),
+            Wire.OptNum(e, "retryAfterMs"));
+}
+
+/// <summary>The outcome of warming a cache namespace.</summary>
+/// <param name="Written">entries written.</param>
+/// <param name="AlreadyCached">entries left alone because a live value was there.</param>
+public sealed record CacheWarmResult(long Written, long AlreadyCached)
+{
+    internal static CacheWarmResult Parse(JsonElement e) =>
+        new(Wire.Num(e, "written"),
+            Wire.Num(e, "alreadyCached"));
+}
+
+/// <summary>The outcome of adding members to a sorted set.</summary>
+/// <param name="Added">members that were not present.</param>
+/// <param name="Updated">members whose score changed.</param>
+public sealed record CacheZAddResult(long Added, long Updated)
+{
+    internal static CacheZAddResult Parse(JsonElement e) =>
+        new(Wire.Num(e, "added"),
+            Wire.Num(e, "updated"));
+}
+
+/// <summary>The outcome of trying to take a cache lock.</summary>
+/// <param name="Acquired">whether the caller now holds the lock.</param>
+/// <param name="Token">the fencing token, when acquired.</param>
+/// <param name="Holder">the owner currently holding the lock.</param>
+/// <param name="ExpiresAtMs">when the current lease ends, in Unix milliseconds.</param>
+public sealed record CacheLock(bool Acquired, long? Token, string? Holder, long? ExpiresAtMs)
+{
+    internal static CacheLock Parse(JsonElement e) =>
+        new(Wire.BoolOr(e, "acquired", false),
+            Wire.OptNum(e, "token"),
+            Wire.OptStr(e, "holder"),
+            Wire.OptNum(e, "expiresAtMs"));
+}
+
+/// <summary>The outcome of renewing a cache lock lease.</summary>
+/// <param name="Renewed">whether the lease was extended.</param>
+/// <param name="Token">the fencing token, when renewed.</param>
+/// <param name="ExpiresAtMs">when the lease now ends, in Unix milliseconds.</param>
+public sealed record CacheLockRenewal(bool Renewed, long? Token, long? ExpiresAtMs)
+{
+    internal static CacheLockRenewal Parse(JsonElement e) =>
+        new(Wire.BoolOr(e, "renewed", false),
+            Wire.OptNum(e, "token"),
+            Wire.OptNum(e, "expiresAtMs"));
+}
+
+/// <summary>The outcome of setting an absolute expiry.</summary>
+/// <param name="Updated">the key exists and now carries the deadline.</param>
+/// <param name="Deleted">the deadline had already passed, so the key was deleted.</param>
+public sealed record CacheExpireAtResult(bool Updated, bool Deleted)
+{
+    internal static CacheExpireAtResult Parse(JsonElement e) =>
+        new(Wire.BoolOr(e, "updated", false),
+            Wire.BoolOr(e, "deleted", false));
+}
+
+/// <summary>The outcome of a compare-and-swap.</summary>
+/// <param name="Swapped">whether the write happened.</param>
+/// <param name="Current">on a mismatch, the value actually present when it is valid UTF-8.</param>
+/// <param name="CurrentIsBinary">on a mismatch, the value present is not valid UTF-8 and must be
+/// read back.</param>
+public sealed record CacheSwapResult(bool Swapped, string? Current, bool CurrentIsBinary)
+{
+    internal static CacheSwapResult Parse(JsonElement e) =>
+        new(Wire.BoolOr(e, "swapped", false),
+            Wire.OptStr(e, "current"),
+            Wire.BoolOr(e, "currentIsBinary", false));
+}
+
+/// <summary>The outcome of trimming a list.</summary>
+/// <param name="Length">elements the list now holds.</param>
+/// <param name="Removed">elements dropped.</param>
+public sealed record CacheTrimResult(long Length, long Removed)
+{
+    internal static CacheTrimResult Parse(JsonElement e) =>
+        new(Wire.Num(e, "length"),
+            Wire.Num(e, "removed"));
+}
+
+/// <summary>A cache namespace's limit and what it holds now.</summary>
+/// <param name="Namespace">the namespace.</param>
+/// <param name="MaxKeys">the cap on live keys, when there is one.</param>
+/// <param name="MaxBytes">the cap on value bytes, when there is one.</param>
+/// <param name="Keys">live keys held now.</param>
+/// <param name="Bytes">value bytes held now.</param>
+public sealed record CacheNamespaceLimit(
+    string Namespace,
+    long? MaxKeys,
+    long? MaxBytes,
+    long Keys,
+    long Bytes)
+{
+    internal static CacheNamespaceLimit Parse(JsonElement e) =>
+        new(Wire.Str(e, "namespace"),
+            Wire.OptNum(e, "max_keys"),
+            Wire.OptNum(e, "max_bytes"),
+            Wire.Num(e, "keys"),
+            Wire.Num(e, "bytes"));
+}
+
+/// <summary>One published message.</summary>
+/// <param name="Id">the message id, increasing.</param>
+/// <param name="Channel">the channel it was published to.</param>
+/// <param name="Message">the message text.</param>
+/// <param name="AtMs">when it was published, in Unix milliseconds.</param>
+public sealed record CacheMessage(long Id, string Channel, string Message, long AtMs)
+{
+    internal static CacheMessage Parse(JsonElement e) =>
+        new(Wire.Num(e, "id"),
+            Wire.Str(e, "channel"),
+            Wire.Str(e, "message"),
+            Wire.Num(e, "at_ms"));
+}
+
+/// <summary>The messages a poll found.</summary>
+/// <param name="Messages">the messages, oldest first.</param>
+/// <param name="Next">the id to pass as after on the next poll.</param>
+public sealed record CachePollResult(IReadOnlyList<CacheMessage> Messages, long Next)
+{
+    internal static CachePollResult Parse(JsonElement e) =>
+        new(Wire.Items(e, "messages").Select(CacheMessage.Parse).ToList(),
+            Wire.Num(e, "next"));
+}
+
+/// <summary>The outcome of replacing a document.</summary>
+/// <param name="Id">the document id.</param>
+/// <param name="Replaced">whether the body was written.</param>
+/// <param name="Inserted">whether an upsert created the document.</param>
+/// <param name="Document">the document asked for with ReturnDocument, when there is one.</param>
+public sealed record DocumentReplaceResult(
+    string Id,
+    bool Replaced,
+    bool Inserted,
+    IReadOnlyDictionary<string, object?>? Document)
+{
+    internal static DocumentReplaceResult Parse(JsonElement e) =>
+        new(Wire.Str(e, "id"),
+            Wire.BoolOr(e, "replaced", false),
+            Wire.BoolOr(e, "inserted", false),
+            Wire.OptObj(e, "document"));
+}
+
+/// <summary>The outcome of purging expired documents.</summary>
+/// <param name="Purged">documents deleted.</param>
+/// <param name="More">whether expired documents remain for another call.</param>
+public sealed record DocumentPurgeResult(long Purged, bool More)
+{
+    internal static DocumentPurgeResult Parse(JsonElement e) =>
+        new(Wire.Num(e, "purged"),
+            Wire.BoolOr(e, "more", false));
+}
+
+/// <summary>The outcome of rebuilding a document index.</summary>
+/// <param name="Rebuilt">the index name.</param>
+/// <param name="Documents">documents read.</param>
+/// <param name="Entries">index entries written.</param>
+public sealed record DocumentIndexRebuild(string Rebuilt, long Documents, long Entries)
+{
+    internal static DocumentIndexRebuild Parse(JsonElement e) =>
+        new(Wire.Str(e, "rebuilt"),
+            Wire.Num(e, "documents"),
+            Wire.Num(e, "entries"));
+}
+
+/// <summary>The outcome of a document bulk write.</summary>
+/// <param name="Inserted">documents inserted.</param>
+/// <param name="Updated">documents updated.</param>
+/// <param name="Replaced">documents replaced.</param>
+/// <param name="Deleted">documents deleted.</param>
+/// <param name="Upserted">documents created by an upsert.</param>
+/// <param name="InsertedIds">the ids of the inserted documents, in order.</param>
+public sealed record BulkWriteResult(
+    long Inserted,
+    long Updated,
+    long Replaced,
+    long Deleted,
+    long Upserted,
+    IReadOnlyList<string> InsertedIds)
+{
+    internal static BulkWriteResult Parse(JsonElement e) =>
+        new(Wire.Num(e, "inserted"),
+            Wire.Num(e, "updated"),
+            Wire.Num(e, "replaced"),
+            Wire.Num(e, "deleted"),
+            Wire.Num(e, "upserted"),
+            Wire.Strings(e, "inserted_ids"));
+}
+
+/// <summary>A vector collection alias.</summary>
+/// <param name="Alias">the alias.</param>
+/// <param name="Collection">the collection it names.</param>
+public sealed record VectorAlias(string Alias, string Collection)
+{
+    internal static VectorAlias Parse(JsonElement e) =>
+        new(Wire.Str(e, "alias"),
+            Wire.Str(e, "collection"));
+}
+
+/// <summary>One partition of a vector collection.</summary>
+/// <param name="Name">the partition value.</param>
+/// <param name="Count">vectors in it.</param>
+public sealed record VectorPartition(string Name, long Count)
+{
+    internal static VectorPartition Parse(JsonElement e) =>
+        new(Wire.Str(e, "name"),
+            Wire.Num(e, "count"));
+}
+
+/// <summary>The partitions of a vector collection.</summary>
+/// <param name="Field">the metadata field partitioned on.</param>
+/// <param name="Partitions">each distinct value with its count.</param>
+/// <param name="Unpartitioned">vectors that carry no value for the field.</param>
+public sealed record VectorPartitions(
+    string Field,
+    IReadOnlyList<VectorPartition> Partitions,
+    long Unpartitioned)
+{
+    internal static VectorPartitions Parse(JsonElement e) =>
+        new(Wire.Str(e, "field"),
+            Wire.Items(e, "partitions").Select(VectorPartition.Parse).ToList(),
+            Wire.Num(e, "unpartitioned"));
+}
+
+/// <summary>How many records a graph batch wrote or copied.</summary>
+/// <param name="Nodes">nodes.</param>
+/// <param name="Edges">edges.</param>
+public sealed record GraphBatchResult(long Nodes, long Edges)
+{
+    internal static GraphBatchResult Parse(JsonElement e) =>
+        new(Wire.Num(e, "nodes"),
+            Wire.Num(e, "edges"));
+}
+
+/// <summary>How many records a graph batch removed.</summary>
+/// <param name="NodesRemoved">nodes removed.</param>
+/// <param name="EdgesRemoved">edges removed, including detached ones.</param>
+public sealed record GraphRemoveResult(long NodesRemoved, long EdgesRemoved)
+{
+    internal static GraphRemoveResult Parse(JsonElement e) =>
+        new(Wire.Num(e, "nodes_removed"),
+            Wire.Num(e, "edges_removed"));
+}
+
+/// <summary>One group of nodes: a connected component or a community.</summary>
+/// <param name="Nodes">node ids in the group, possibly truncated.</param>
+/// <param name="Size">how many nodes the group holds.</param>
+/// <param name="Truncated">whether the node list was cut short.</param>
+public sealed record GraphComponent(IReadOnlyList<string> Nodes, long Size, bool Truncated)
+{
+    internal static GraphComponent Parse(JsonElement e) =>
+        new(Wire.Strings(e, "nodes"),
+            Wire.Num(e, "size"),
+            Wire.BoolOr(e, "truncated", false));
+}
+
+/// <summary>A graph's connected components.</summary>
+/// <param name="Kind">weak or strong.</param>
+/// <param name="Count">how many components the graph has.</param>
+/// <param name="Largest">the size of the largest.</param>
+/// <param name="Truncated">whether fewer components are listed than counted.</param>
+/// <param name="Components">the components, largest first.</param>
+public sealed record GraphComponents(
+    string Kind,
+    long Count,
+    long Largest,
+    bool Truncated,
+    IReadOnlyList<GraphComponent> Components)
+{
+    internal static GraphComponents Parse(JsonElement e) =>
+        new(Wire.Str(e, "kind"),
+            Wire.Num(e, "count"),
+            Wire.Num(e, "largest"),
+            Wire.BoolOr(e, "truncated", false),
+            Wire.Items(e, "components").Select(GraphComponent.Parse).ToList());
+}
+
+/// <summary>One cycle in a graph.</summary>
+/// <param name="Nodes">node ids around the cycle.</param>
+/// <param name="Edges">edge ids around the cycle.</param>
+public sealed record GraphCyclePath(IReadOnlyList<string> Nodes, IReadOnlyList<string> Edges)
+{
+    internal static GraphCyclePath Parse(JsonElement e) =>
+        new(Wire.Strings(e, "nodes"),
+            Wire.Strings(e, "edges"));
+}
+
+/// <summary>Whether a graph contains a cycle.</summary>
+/// <param name="HasCycle">whether there is one.</param>
+/// <param name="Directed">whether edge direction was followed.</param>
+/// <param name="Cycle">one cycle as evidence, when there is one.</param>
+public sealed record GraphCycle(bool HasCycle, bool Directed, GraphCyclePath? Cycle)
+{
+    internal static GraphCycle Parse(JsonElement e) =>
+        new(Wire.BoolOr(e, "hasCycle", false),
+            Wire.BoolOr(e, "directed", false),
+            Wire.OptElement(e, "cycle") is { } c ? GraphCyclePath.Parse(c) : null);
+}
+
+/// <summary>An induced subgraph.</summary>
+/// <param name="Nodes">the nodes reached.</param>
+/// <param name="Edges">every edge joining two of them.</param>
+/// <param name="NodesTruncated">whether the node limit cut the walk short.</param>
+/// <param name="EdgesTruncated">whether the edge list was cut short.</param>
+public sealed record GraphSubgraph(
+    IReadOnlyList<GraphNode> Nodes,
+    IReadOnlyList<GraphEdge> Edges,
+    bool NodesTruncated,
+    bool EdgesTruncated)
+{
+    internal static GraphSubgraph Parse(JsonElement e) =>
+        new(Wire.Items(e, "nodes").Select(GraphNode.Parse).ToList(),
+            Wire.Items(e, "edges").Select(GraphEdge.Parse).ToList(),
+            Wire.BoolOr(e, "nodes_truncated", false),
+            Wire.BoolOr(e, "edges_truncated", false));
+}
+
+/// <summary>One path between two nodes.</summary>
+/// <param name="Nodes">node ids along the path.</param>
+/// <param name="Edges">edge ids along the path.</param>
+/// <param name="Hops">number of edges.</param>
+/// <param name="Cost">summed edge cost.</param>
+public sealed record GraphRankedPath(
+    IReadOnlyList<string> Nodes,
+    IReadOnlyList<string> Edges,
+    long Hops,
+    double Cost)
+{
+    internal static GraphRankedPath Parse(JsonElement e) =>
+        new(Wire.Strings(e, "nodes"),
+            Wire.Strings(e, "edges"),
+            Wire.Num(e, "hops"),
+            Wire.Dbl(e, "cost"));
+}
+
+/// <summary>The simple paths between two nodes.</summary>
+/// <param name="Paths">the paths found.</param>
+/// <param name="Complete">whether the enumeration finished.</param>
+/// <param name="StoppedBy">what stopped it early, when it did not finish.</param>
+public sealed record GraphPaths(IReadOnlyList<GraphRankedPath> Paths, bool Complete, string? StoppedBy)
+{
+    internal static GraphPaths Parse(JsonElement e) =>
+        new(Wire.Items(e, "paths").Select(GraphRankedPath.Parse).ToList(),
+            Wire.BoolOr(e, "complete", false),
+            Wire.OptStr(e, "stopped_by"));
+}
+
+/// <summary>A node with a score.</summary>
+/// <param name="Id">the node id.</param>
+/// <param name="Score">its score.</param>
+public sealed record GraphScore(string Id, double Score)
+{
+    internal static GraphScore Parse(JsonElement e) =>
+        new(Wire.Str(e, "id"),
+            Wire.Dbl(e, "score"));
+}
+
+/// <summary>A graph's communities.</summary>
+/// <param name="Modularity">the partition's modularity.</param>
+/// <param name="Count">how many communities were found.</param>
+/// <param name="Converged">whether the optimisation converged.</param>
+/// <param name="Iterations">passes run.</param>
+/// <param name="Communities">the communities, largest first.</param>
+public sealed record GraphCommunities(
+    double Modularity,
+    long Count,
+    bool Converged,
+    long Iterations,
+    IReadOnlyList<GraphComponent> Communities)
+{
+    internal static GraphCommunities Parse(JsonElement e) =>
+        new(Wire.Dbl(e, "modularity"),
+            Wire.Num(e, "count"),
+            Wire.BoolOr(e, "converged", false),
+            Wire.Num(e, "iterations"),
+            Wire.Items(e, "communities").Select(GraphComponent.Parse).ToList());
+}
+
+/// <summary>One node's triangle count.</summary>
+/// <param name="Id">the node id.</param>
+/// <param name="Triangles">triangles through the node.</param>
+/// <param name="Clustering">its local clustering coefficient.</param>
+public sealed record GraphNodeTriangles(string Id, long Triangles, double Clustering)
+{
+    internal static GraphNodeTriangles Parse(JsonElement e) =>
+        new(Wire.Str(e, "id"),
+            Wire.Num(e, "triangles"),
+            Wire.Dbl(e, "clustering"));
+}
+
+/// <summary>A graph's triangles and clustering.</summary>
+/// <param name="Triangles">triangles in the graph.</param>
+/// <param name="Transitivity">the global clustering coefficient.</param>
+/// <param name="AverageClustering">the mean local clustering coefficient.</param>
+/// <param name="Nodes">the listed nodes.</param>
+public sealed record GraphTriangles(
+    long Triangles,
+    double Transitivity,
+    double AverageClustering,
+    IReadOnlyList<GraphNodeTriangles> Nodes)
+{
+    internal static GraphTriangles Parse(JsonElement e) =>
+        new(Wire.Num(e, "triangles"),
+            Wire.Dbl(e, "transitivity"),
+            Wire.Dbl(e, "average_clustering"),
+            Wire.Items(e, "nodes").Select(GraphNodeTriangles.Parse).ToList());
+}
+
+/// <summary>A graph node index.</summary>
+/// <param name="Name">the index name.</param>
+/// <param name="Label">the label it is limited to, when there is one.</param>
+/// <param name="Properties">the indexed properties.</param>
+public sealed record GraphIndex(string Name, string? Label, IReadOnlyList<string> Properties)
+{
+    internal static GraphIndex Parse(JsonElement e) =>
+        new(Wire.Str(e, "name"),
+            Wire.OptStr(e, "label"),
+            Wire.Strings(e, "properties"));
+}
+
+/// <summary>A graph constraint.</summary>
+/// <param name="Name">the constraint name.</param>
+/// <param name="Label">the label it applies to.</param>
+/// <param name="Property">the constrained property.</param>
+/// <param name="Kind">unique or required.</param>
+/// <param name="Target">node or edge.</param>
+public sealed record GraphConstraint(string Name, string Label, string Property, string Kind, string Target)
+{
+    internal static GraphConstraint Parse(JsonElement e) =>
+        new(Wire.Str(e, "name"),
+            Wire.Str(e, "label"),
+            Wire.Str(e, "property"),
+            Wire.Str(e, "kind"),
+            Wire.Str(e, "target"));
+}
+
+/// <summary>A graph's indexes and constraints.</summary>
+/// <param name="Indexes">the indexes.</param>
+/// <param name="Constraints">the constraints.</param>
+public sealed record GraphSchemaObjects(
+    IReadOnlyList<GraphIndex> Indexes,
+    IReadOnlyList<GraphConstraint> Constraints)
+{
+    internal static GraphSchemaObjects Parse(JsonElement e) =>
+        new(Wire.Items(e, "indexes").Select(GraphIndex.Parse).ToList(),
+            Wire.Items(e, "constraints").Select(GraphConstraint.Parse).ToList());
+}
+
+/// <summary>The nodes a property lookup found.</summary>
+/// <param name="Nodes">the matching nodes, in id order.</param>
+/// <param name="Plan">how the request was answered: an index, the label index, or a scan.</param>
+/// <param name="Truncated">whether the limit cut the result short.</param>
+public sealed record GraphFindResult(IReadOnlyList<GraphNode> Nodes, string Plan, bool Truncated)
+{
+    internal static GraphFindResult Parse(JsonElement e) =>
+        new(Wire.Items(e, "nodes").Select(GraphNode.Parse).ToList(),
+            Wire.Str(e, "plan"),
+            Wire.BoolOr(e, "truncated", false));
+}

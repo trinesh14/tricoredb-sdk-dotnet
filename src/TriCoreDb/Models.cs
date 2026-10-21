@@ -41,6 +41,10 @@ public enum VectorMetric
     Dot,
     /// <summary>Squared Euclidean distance. The server negates it so higher is always closer.</summary>
     L2,
+    /// <summary>Manhattan distance, the sum of absolute differences; negated, as L2 is.</summary>
+    L1,
+    /// <summary>Chebyshev distance, the largest absolute difference; negated, as L2 is.</summary>
+    Linf,
 }
 
 /// <summary>How a collection's ANN index stores vectors in memory. Index-level only:
@@ -52,6 +56,20 @@ public enum VectorQuantization
     None,
     /// <summary>Per-vector int8 quantization, with an exact re-rank against the stored vectors.</summary>
     Int8,
+    /// <summary>One sign bit per coordinate plus a per-vector magnitude, about 32x smaller
+    /// than <c>f32</c>, with a wider exact re-rank than int8 gets.</summary>
+    Binary,
+}
+
+/// <summary>How a filtered vector search combines the filter with the index.</summary>
+public enum VectorFilterStrategy
+{
+    /// <summary>The server chooses. Its default.</summary>
+    Auto,
+    /// <summary>Walk the index and test each candidate against the filter.</summary>
+    Graph,
+    /// <summary>Score exactly the vectors the filter admits.</summary>
+    Exact,
 }
 
 internal static class EnumWire
@@ -137,6 +155,8 @@ internal static class EnumWire
         VectorMetric.Cosine => "cosine",
         VectorMetric.Dot => "dot",
         VectorMetric.L2 => "l2",
+        VectorMetric.L1 => "l1",
+        VectorMetric.Linf => "linf",
         _ => throw new ArgumentOutOfRangeException(nameof(m)),
     };
 
@@ -147,6 +167,8 @@ internal static class EnumWire
         "cosine" => VectorMetric.Cosine,
         "dot" => VectorMetric.Dot,
         "l2" => VectorMetric.L2,
+        "l1" => VectorMetric.L1,
+        "linf" => VectorMetric.Linf,
         _ => throw new ProtocolException($"unknown vector metric `{s}`"),
     };
 
@@ -154,13 +176,23 @@ internal static class EnumWire
     {
         VectorQuantization.None => "none",
         VectorQuantization.Int8 => "int8",
+        VectorQuantization.Binary => "binary",
         _ => throw new ArgumentOutOfRangeException(nameof(q)),
+    };
+
+    internal static string Wire(this VectorFilterStrategy f) => f switch
+    {
+        VectorFilterStrategy.Auto => "auto",
+        VectorFilterStrategy.Graph => "graph",
+        VectorFilterStrategy.Exact => "exact",
+        _ => throw new ArgumentOutOfRangeException(nameof(f)),
     };
 
     internal static VectorQuantization Quantization(string s) => s switch
     {
         "none" => VectorQuantization.None,
         "int8" => VectorQuantization.Int8,
+        "binary" => VectorQuantization.Binary,
         _ => throw new ProtocolException($"unknown vector quantization `{s}`"),
     };
 

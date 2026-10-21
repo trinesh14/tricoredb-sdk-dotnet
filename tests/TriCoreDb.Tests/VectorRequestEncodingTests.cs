@@ -100,6 +100,33 @@ public class VectorRequestEncodingTests
     }
 
     [Fact]
+    public async Task SearchBatch_sends_the_newest_options()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"count":1,"results":[[]]}}""");
+        await using var db = await peer.ConnectAsync();
+        await db.VectorSearchBatchAsync("s_collection", new[] { new[] { 0.5f, 0.25f } }, 3, options: new VectorSearchOptions { ScoreMetric = VectorMetric.Linf, FilterStrategy = VectorFilterStrategy.Exact, HybridAlpha = 0.25, Explain = true, ScoreExpr = "score * 2" });
+        peer.AssertSent("""{"Vector":{"SearchBatch":{"collection":"s_collection","vectors":[[0.5,0.25]],"top_k":3,"score_metric":"linf","filter_strategy":"exact","hybrid_alpha":0.25,"explain":true,"score_expr":"score * 2"}}}""");
+    }
+
+    [Fact]
+    public async Task CreateCollection_sends_l1_and_binary_and_describe_reads_them_back()
+    {
+        await using (var peer = RecordingPeer.Answering("""{"Json":{"created":true}}"""))
+        {
+            await using var db = await peer.ConnectAsync();
+            await db.VectorCreateCollectionAsync("s_collection", 4, VectorMetric.L1, VectorQuantization.Binary);
+            peer.AssertSent("""{"Vector":{"CreateCollection":{"collection":"s_collection","dimension":4,"metric":"l1","quantization":"binary"}}}""");
+        }
+        await using (var peer = RecordingPeer.Answering("""{"Json":{"collection":"s_collection","dimension":4,"metric":"linf","quantization":"binary","count":0}}"""))
+        {
+            await using var db = await peer.ConnectAsync();
+            var info = await db.VectorDescribeCollectionAsync("s_collection");
+            Assert.Equal(VectorMetric.Linf, info.Metric);
+            Assert.Equal(VectorQuantization.Binary, info.Quantization);
+        }
+    }
+
+    [Fact]
     public async Task SearchBatch_sends_only_what_is_required()
     {
         await using var peer = RecordingPeer.Answering("""{"Json":{"count":2,"results":[[{"id":"a","metadata":{"tier":"gold"},"score":1.0}],[{"id":"b","score":0.25}]]}}""");

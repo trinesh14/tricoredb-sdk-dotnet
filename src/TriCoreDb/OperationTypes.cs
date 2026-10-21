@@ -327,6 +327,21 @@ public sealed record VectorSearchOptions
     /// <summary>Confine the search to one namespace of the collection.</summary>
     public string? Namespace { get; init; }
 
+    /// <summary>Score hits by this metric rather than the collection's own.</summary>
+    public VectorMetric? ScoreMetric { get; init; }
+
+    /// <summary>How a filter is combined with the index.</summary>
+    public VectorFilterStrategy? FilterStrategy { get; init; }
+
+    /// <summary>Weight of the dense score against the sparse one in a hybrid search, 0 to 1.</summary>
+    public double? HybridAlpha { get; init; }
+
+    /// <summary>Have the server report how it answered.</summary>
+    public bool? Explain { get; init; }
+
+    /// <summary>An expression the server ranks hits by, over the score and metadata.</summary>
+    public string? ScoreExpr { get; init; }
+
     internal void AddTo(JsonObject body)
     {
         if (Filter is not null) body["filter"] = Wire.ObjectNode(Filter);
@@ -340,5 +355,10 @@ public sealed record VectorSearchOptions
         if (Using is not null) body["using"] = Using;
         if (Tenant is not null) body["tenant"] = Tenant;
         if (Namespace is not null) body["namespace"] = Namespace;
+        if (ScoreMetric is { } metric) body["score_metric"] = metric.Wire();
+        if (FilterStrategy is { } strategy) body["filter_strategy"] = strategy.Wire();
+        if (HybridAlpha is not null) body["hybrid_alpha"] = HybridAlpha;
+        if (Explain is not null) body["explain"] = Explain;
+        if (ScoreExpr is not null) body["score_expr"] = ScoreExpr;
     }
 }

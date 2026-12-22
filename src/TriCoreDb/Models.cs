@@ -973,3 +973,141 @@ public sealed record GraphFindResult(IReadOnlyList<GraphNode> Nodes, string Plan
             Wire.Str(e, "plan"),
             Wire.BoolOr(e, "truncated", false));
 }
+
+// -- cache geospatial and stream consumer groups (added in 1.0) ----------------------------
+
+/// <summary>A member placed on the globe for <c>CacheGeoAddAsync</c>.</summary>
+/// <param name="Member">the member's bytes.</param>
+/// <param name="Longitude">longitude in degrees, -180..180.</param>
+/// <param name="Latitude">latitude in degrees, -85.05112878..85.05112878 (Web Mercator bounds).</param>
+public readonly record struct GeoMember(byte[] Member, double Longitude, double Latitude);
+
+/// <summary>How many geo members <c>CacheGeoAddAsync</c> added and re-placed.</summary>
+/// <param name="Added">members that were not in the set before.</param>
+/// <param name="Updated">members already there whose position changed.</param>
+public readonly record struct GeoAddResult(long Added, long Updated)
+{
+    internal static GeoAddResult Parse(JsonElement e) =>
+        new(Wire.Num(e, "added"), Wire.Num(e, "updated"));
+}
+
+/// <summary>Where a member sits, as <c>CacheGeoPositionsAsync</c> reports it.</summary>
+public readonly record struct GeoPosition(double Longitude, double Latitude);
+
+/// <summary>One hit from <c>CacheGeoSearchAsync</c>, with its distance from the centre in
+/// metres.</summary>
+public readonly record struct GeoHit(byte[] Member, double DistanceMetres, double Longitude, double Latitude);
+
+/// <summary>What <c>CacheStreamGroupCreateAsync</c> reports.</summary>
+/// <param name="Created">whether the group was newly created.</param>
+/// <param name="Group">the group's name.</param>
+/// <param name="Last">the last-delivered id the group begins from.</param>
+public sealed record StreamGroupCreated(bool Created, string Group, string Last)
+{
+    internal static StreamGroupCreated Parse(JsonElement e) =>
+        new(Wire.BoolOr(e, "created", false), Wire.Str(e, "group"), Wire.Str(e, "last"));
+}
+
+/// <summary>One entry delivered to a group but not yet acknowledged.</summary>
+/// <param name="Id">the entry's <c>&lt;ms&gt;-&lt;seq&gt;</c> id.</param>
+/// <param name="Consumer">the consumer currently holding it.</param>
+/// <param name="Deliveries">how many times it has been delivered.</param>
+public sealed record PendingEntry(string Id, string Consumer, long Deliveries)
+{
+    internal static PendingEntry Parse(JsonElement e) =>
+        new(Wire.Str(e, "id"), Wire.Str(e, "consumer"), Wire.Num(e, "deliveries"));
+}
+
+/// <summary>The pending set of a consumer group.</summary>
+/// <param name="Group">the group's name.</param>
+/// <param name="Pending">the entries delivered but not yet acknowledged.</param>
+/// <param name="Count">how many entries are pending.</param>
+public sealed record StreamPending(string Group, IReadOnlyList<PendingEntry> Pending, long Count)
+{
+    internal static StreamPending Parse(JsonElement e) =>
+        new(Wire.Str(e, "group"),
+            Wire.Items(e, "pending").Select(PendingEntry.Parse).ToList(),
+            Wire.Num(e, "count"));
+}
+
+/// <summary>The centre of a <c>CacheGeoSearchAsync</c>: an existing member, or a point.</summary>
+public sealed class GeoCenter
+{
+    private readonly System.Text.Json.Nodes.JsonNode _wire;
+
+    private GeoCenter(System.Text.Json.Nodes.JsonNode wire) => _wire = wire;
+
+    /// <summary>Search around an existing member of the set.</summary>
+    public static GeoCenter Member(byte[] member) =>
+        new(new System.Text.Json.Nodes.JsonObject
+        {
+            ["Member"] = Wire.ByteArray(Wire.RequireNotNull(member, nameof(member))),
+        });
+
+    /// <summary>Search around an explicit point.</summary>
+    public static GeoCenter Point(double longitude, double latitude) =>
+        new(new System.Text.Json.Nodes.JsonObject
+        {
+            ["Point"] = new System.Text.Json.Nodes.JsonObject { ["lon"] = longitude, ["lat"] = latitude },
+        });
+
+    internal System.Text.Json.Nodes.JsonNode ToWire() => _wire.DeepClone();
+}
+
+/// <summary>The area a <c>CacheGeoSearchAsync</c> covers: a circle, or an axis-aligned box.</summary>
+public sealed class GeoShape
+{
+    private readonly System.Text.Json.Nodes.JsonNode _wire;
+
+    private GeoShape(System.Text.Json.Nodes.JsonNode wire) => _wire = wire;
+
+    /// <summary>A circle of <paramref name="radiusMetres"/> metres.</summary>
+    public static GeoShape Radius(double radiusMetres) =>
+        new(new System.Text.Json.Nodes.JsonObject
+        {
+            ["Radius"] = new System.Text.Json.Nodes.JsonObject { ["radius_m"] = radiusMetres },
+        });
+
+    /// <summary>An axis-aligned box centred on the search point.</summary>
+    public static GeoShape Box(double widthMetres, double heightMetres) =>
+        new(new System.Text.Json.Nodes.JsonObject
+        {
+            ["Box"] = new System.Text.Json.Nodes.JsonObject { ["width_m"] = widthMetres, ["height_m"] = heightMetres },
+        });
+
+    internal System.Text.Json.Nodes.JsonNode ToWire() => _wire.DeepClone();
+}
+
+/// <summary>Options for <c>QueryCachedAsync</c> and <c>QueryCacheInvalidateAsync</c>.</summary>
+public sealed class QueryCacheOptions
+{
+    /// <summary>The cache namespace entries are stored under.</summary>
+    public string Namespace { get; init; } = "query_cache";
+
+    /// <summary>Overrides the computed cache key. Null derives a length-framed SHA-256 of the
+    /// SQL, bound parameters and <see cref="Scope"/>.</summary>
+    public string? Key { get; init; }
+
+    /// <summary>Binds an entry to an identity or tenant so a result cached for one is never
+    /// served to another.</summary>
+    public string Scope { get; init; } = "";
+
+    /// <summary>Recompute and overwrite, ignoring any cached value.</summary>
+    public bool Force { get; init; }
+
+    /// <summary>Switch to stale-while-revalidate with lease-based stampede protection: only
+    /// the caller the server hands the lease recomputes a missing or stale value.</summary>
+    public bool Stampede { get; init; }
+
+    /// <summary>With <see cref="Stampede"/>, the window a stored value is served without a
+    /// refresh, in milliseconds. Null means the TTL.</summary>
+    public long? FreshMs { get; init; }
+
+    /// <summary>With <see cref="Stampede"/>, identifies this caller for the lease. Null
+    /// generates a random id.</summary>
+    public string? Owner { get; init; }
+
+    /// <summary>With <see cref="Stampede"/>, how long the compute lease is held, in
+    /// milliseconds.</summary>
+    public long LeaseMs { get; init; } = 5000;
+}

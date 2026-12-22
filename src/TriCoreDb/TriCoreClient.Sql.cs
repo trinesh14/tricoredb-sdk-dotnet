@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace TriCoreDb;
@@ -38,6 +40,142 @@ public sealed partial class TriCoreClient
         var resp = await RequestAsync(SqlOp("Query", sql, args), database, cancellationToken)
             .ConfigureAwait(false);
         return RowsOf(resp);
+    }
+
+    /// <summary>A cache-aside layer over <see cref="QueryAsync(string, object?[], string, CancellationToken)"/>. A hit returns the rows
+    /// from the cache without running the SQL; a miss runs the query once and stores the
+    /// result for <paramref name="ttlMs"/> milliseconds. Only the rows are cached, not
+    /// warnings or diagnostics. Do not cache a query whose result depends on the current
+    /// time, randomness or the calling identity unless <see cref="QueryCacheOptions.Scope"/>
+    /// separates those out.</summary>
+    public async Task<Rows> QueryCachedAsync(
+        string sql, object?[]? args, long ttlMs, QueryCacheOptions? options = null,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        if (ttlMs <= 0) throw new ArgumentOutOfRangeException(nameof(ttlMs), "ttlMs must be a positive number of milliseconds");
+        args ??= Array.Empty<object?>();
+        options ??= new QueryCacheOptions();
+        var ns = options.Namespace;
+        var key = options.Key ?? QueryCacheKey(sql, args, options.Scope);
+
+        if (options.Stampede && !options.Force)
+        {
+            var owner = options.Owner ?? Guid.NewGuid().ToString("N");
+            var read = await CacheGetFreshAsync(ns, key, owner, options.LeaseMs, database, cancellationToken).ConfigureAwait(false);
+            var weCompute = read.Lease || read.Refresh;
+            var cached = FreshPayload(read);
+            if (cached is not null && !weCompute) return RowsFromCache(cached);
+            var rows = await QueryAsync(sql, args, database, cancellationToken).ConfigureAwait(false);
+            if (weCompute)
+            {
+                var freshMs = options.FreshMs ?? ttlMs;
+                await CacheSetFreshAsync(ns, key, SerializeRows(rows), freshMs, ttlMs, database, cancellationToken).ConfigureAwait(false);
+            }
+            return rows;
+        }
+
+        if (!options.Force)
+        {
+            var hit = await CacheGetAsync(ns, key, database, cancellationToken).ConfigureAwait(false);
+            if (hit is not null) return RowsFromCache(hit);
+        }
+        var result = await QueryAsync(sql, args, database, cancellationToken).ConfigureAwait(false);
+        await CacheSetAsync(ns, key, SerializeRows(result), ttlMs, database, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>Drop a <see cref="QueryCachedAsync"/> entry, e.g. after a write. Pass the
+    /// same SQL and args (and <see cref="QueryCacheOptions.Key"/>/<c>Namespace</c>/<c>Scope</c>)
+    /// used to cache it. Reports whether an entry was present.</summary>
+    public Task<bool> QueryCacheInvalidateAsync(
+        string sql, object?[]? args = null, QueryCacheOptions? options = null,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        args ??= Array.Empty<object?>();
+        options ??= new QueryCacheOptions();
+        var key = options.Key ?? QueryCacheKey(sql, args, options.Scope);
+        return CacheDeleteAsync(options.Namespace, key, database, cancellationToken);
+    }
+
+    private static byte[]? FreshPayload(CacheFreshRead read) =>
+        read.Value is not null ? Encoding.UTF8.GetBytes(read.Value)
+        : read.ValueHex is not null ? Convert.FromHexString(read.ValueHex)
+        : null;
+
+    // Length-prefix each part so no part's contents can be read as a delimiter, and bind
+    // the scope to the entry.
+    private static string QueryCacheKey(string sql, object?[] args, string scope)
+    {
+        string argsJson;
+        if (args.Length == 0)
+        {
+            argsJson = "null";
+        }
+        else
+        {
+            var arr = new JsonArray();
+            foreach (var a in args) arr.Add(Wire.ToNode(a));
+            argsJson = arr.ToJsonString();
+        }
+        var message = new List<byte>();
+        foreach (var part in new[] { sql, argsJson, scope })
+        {
+            var bytes = Encoding.UTF8.GetBytes(part);
+            var length = (uint)bytes.Length;
+            message.Add((byte)((length >> 24) & 0xff));
+            message.Add((byte)((length >> 16) & 0xff));
+            message.Add((byte)((length >> 8) & 0xff));
+            message.Add((byte)(length & 0xff));
+            message.AddRange(bytes);
+        }
+        return Convert.ToHexString(SHA256.HashData(message.ToArray())).ToLowerInvariant();
+    }
+
+    private static byte[] SerializeRows(Rows rows)
+    {
+        var columns = new JsonArray();
+        foreach (var c in rows.Columns) columns.Add(c);
+        var data = new JsonArray();
+        foreach (var row in rows)
+        {
+            var cells = new JsonArray();
+            foreach (var cell in row) cells.Add(cell);
+            data.Add(cells);
+        }
+        var obj = new JsonObject { ["columns"] = columns, ["rows"] = data };
+        return Encoding.UTF8.GetBytes(obj.ToJsonString());
+    }
+
+    // A cache entry is untrusted — anyone with write access to the namespace can set it —
+    // so a payload that is not a rows shape fails loudly rather than returning empty rows.
+    private static Rows RowsFromCache(byte[] value)
+    {
+        JsonElement root;
+        try
+        {
+            using var doc = JsonDocument.Parse(value);
+            root = doc.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            throw new ProtocolException("queryCached: the cached entry is not valid JSON");
+        }
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("columns", out var colsEl) || colsEl.ValueKind != JsonValueKind.Array
+            || !root.TryGetProperty("rows", out var rowsEl) || rowsEl.ValueKind != JsonValueKind.Array)
+        {
+            throw new ProtocolException("queryCached: the cached entry is not a rows payload");
+        }
+        var columns = new List<string>();
+        foreach (var c in colsEl.EnumerateArray()) columns.Add(c.GetString() ?? string.Empty);
+        var data = new List<IReadOnlyList<string>>();
+        foreach (var r in rowsEl.EnumerateArray())
+        {
+            var cells = new List<string>();
+            foreach (var cell in r.EnumerateArray()) cells.Add(cell.GetString() ?? string.Empty);
+            data.Add(cells);
+        }
+        return new Rows(columns, data);
     }
 
     /// <summary>Build a Query/Exec op, binding <paramref name="args"/> server-side.</summary>

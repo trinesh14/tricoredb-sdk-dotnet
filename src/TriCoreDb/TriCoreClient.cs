@@ -28,7 +28,7 @@ public sealed partial class TriCoreClient : IDisposable, IAsyncDisposable
     /// major. The two move for different reasons, and collapsing them would make
     /// one a silent proxy for the other.
     /// </remarks>
-    public const string SdkVersion = "0.3.0";
+    public const string SdkVersion = "1.0.0";
 
     /// <summary>
     /// This SDK understands a request-scoped correlation id, which the server

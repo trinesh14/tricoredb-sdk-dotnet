@@ -442,6 +442,140 @@ public sealed partial class TriCoreClient
         return Wire.Num(Wire.Json(resp), "trimmed");
     }
 
+    // -- cache geospatial (added in 1.0) -----------------------------------------------
+    //
+    // A geo set is an ordinary sorted set keyed by position, so the sorted-set methods
+    // work on it too.
+
+    /// <summary>Add or move members in the geo set.</summary>
+    public async Task<GeoAddResult> CacheGeoAddAsync(
+        string ns, string key, IEnumerable<GeoMember> members,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var arr = new JsonArray();
+        foreach (var m in Wire.RequireNotNull(members, nameof(members)))
+            arr.Add(new JsonObject
+            {
+                ["member"] = Wire.ByteArray(Wire.RequireNotNull(m.Member, "member")),
+                ["lon"] = m.Longitude,
+                ["lat"] = m.Latitude,
+            });
+        if (arr.Count == 0) throw new ArgumentException("members must not be empty", nameof(members));
+        var body = KeyBody(ns, key);
+        body["members"] = arr;
+        var resp = await RequestAsync(Wire.Op("Cache", "GeoAdd", body), database, cancellationToken).ConfigureAwait(false);
+        return GeoAddResult.Parse(Wire.Json(resp));
+    }
+
+    /// <summary>Each member's position in order, null where the member is not in the set.</summary>
+    public async Task<IReadOnlyList<GeoPosition?>> CacheGeoPositionsAsync(
+        string ns, string key, IEnumerable<byte[]> members,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = KeyBody(ns, key);
+        body["members"] = ByteArrays(members, nameof(members));
+        var resp = await RequestAsync(Wire.Op("Cache", "GeoPos", body), database, cancellationToken).ConfigureAwait(false);
+        var list = new List<GeoPosition?>();
+        foreach (var el in Wire.Items(Wire.Json(resp), "positions"))
+        {
+            list.Add(el.ValueKind == JsonValueKind.Null
+                ? null
+                : new GeoPosition(Wire.Dbl(el, "lon"), Wire.Dbl(el, "lat")));
+        }
+        return list;
+    }
+
+    /// <summary>The distance in metres between two members, or null when either is absent.</summary>
+    public async Task<double?> CacheGeoDistanceAsync(
+        string ns, string key, byte[] from, byte[] to,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = KeyBody(ns, key);
+        body["from"] = Wire.ByteArray(Wire.RequireNotNull(from, nameof(from)));
+        body["to"] = Wire.ByteArray(Wire.RequireNotNull(to, nameof(to)));
+        var resp = await RequestAsync(Wire.Op("Cache", "GeoDist", body), database, cancellationToken).ConfigureAwait(false);
+        return Wire.OptDbl(Wire.Json(resp), "distance_m");
+    }
+
+    /// <summary>The members within <paramref name="within"/> around <paramref name="from"/>,
+    /// nearest-first unless <paramref name="farthestFirst"/> is set. <paramref name="limit"/>
+    /// caps the count (null or non-positive means no limit).</summary>
+    public async Task<IReadOnlyList<GeoHit>> CacheGeoSearchAsync(
+        string ns, string key, GeoCenter from, GeoShape within,
+        bool farthestFirst = false, int? limit = null,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = KeyBody(ns, key);
+        body["from"] = Wire.RequireNotNull(from, nameof(from)).ToWire();
+        body["within"] = Wire.RequireNotNull(within, nameof(within)).ToWire();
+        body["farthest_first"] = farthestFirst;
+        body["limit"] = (limit.HasValue && limit.Value > 0) ? limit.Value : (int?)null;
+        var resp = await RequestAsync(Wire.Op("Cache", "GeoSearch", body), database, cancellationToken).ConfigureAwait(false);
+        var list = new List<GeoHit>();
+        foreach (var el in Wire.Items(Wire.Json(resp), "members"))
+            list.Add(new GeoHit(Wire.Bytes(el.GetProperty("member")), Wire.Dbl(el, "distance_m"), Wire.Dbl(el, "lon"), Wire.Dbl(el, "lat")));
+        return list;
+    }
+
+    // -- cache stream consumer groups (added in 1.0) -----------------------------------
+
+    /// <summary>Create a consumer group reading from <paramref name="start"/>: an id,
+    /// <c>"0"</c> for the whole stream, or <c>"$"</c> for only entries added after now.</summary>
+    public async Task<StreamGroupCreated> CacheStreamGroupCreateAsync(
+        string ns, string key, string group, string start = "$",
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = KeyBody(ns, key);
+        body["group"] = Wire.Require(group, nameof(group));
+        body["start"] = Wire.Require(start, nameof(start));
+        var resp = await RequestAsync(Wire.Op("Cache", "XGroupCreate", body), database, cancellationToken).ConfigureAwait(false);
+        return StreamGroupCreated.Parse(Wire.Json(resp));
+    }
+
+    /// <summary>Deliver entries not yet handed to this group to <paramref name="consumer"/>;
+    /// they stay pending until acknowledged with <see cref="CacheStreamAckAsync"/>.
+    /// <paramref name="count"/> caps how many are returned (null or non-positive means the
+    /// server default).</summary>
+    public async Task<IReadOnlyList<StreamEntry>> CacheStreamReadGroupAsync(
+        string ns, string key, string group, string consumer, int? count = null,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = KeyBody(ns, key);
+        body["group"] = Wire.Require(group, nameof(group));
+        body["consumer"] = Wire.Require(consumer, nameof(consumer));
+        body["count"] = (count.HasValue && count.Value > 0) ? count.Value : (int?)null;
+        var resp = await RequestAsync(Wire.Op("Cache", "XReadGroup", body), database, cancellationToken).ConfigureAwait(false);
+        return Entries(Wire.Json(resp));
+    }
+
+    /// <summary>Acknowledge delivered entries, removing them from the group's pending set,
+    /// and return how many were acknowledged.</summary>
+    public async Task<long> CacheStreamAckAsync(
+        string ns, string key, string group, IEnumerable<string> ids,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var arr = new JsonArray();
+        foreach (var id in Wire.RequireNotNull(ids, nameof(ids))) arr.Add(Wire.Require(id, "id"));
+        if (arr.Count == 0) throw new ArgumentException("ids must not be empty", nameof(ids));
+        var body = KeyBody(ns, key);
+        body["group"] = Wire.Require(group, nameof(group));
+        body["ids"] = arr;
+        var resp = await RequestAsync(Wire.Op("Cache", "XAck", body), database, cancellationToken).ConfigureAwait(false);
+        return Wire.Num(Wire.Json(resp), "acknowledged");
+    }
+
+    /// <summary>The group's pending entries: each id, the consumer holding it, and its
+    /// delivery count.</summary>
+    public async Task<StreamPending> CacheStreamPendingAsync(
+        string ns, string key, string group,
+        string database = "main", CancellationToken cancellationToken = default)
+    {
+        var body = KeyBody(ns, key);
+        body["group"] = Wire.Require(group, nameof(group));
+        var resp = await RequestAsync(Wire.Op("Cache", "XPending", body), database, cancellationToken).ConfigureAwait(false);
+        return StreamPending.Parse(Wire.Json(resp));
+    }
+
     // -- added for server 0.1.0-rc.3 ---------------------------------------------------
     //
     // An older server answers each of these with an error naming the unknown operation.

@@ -39,8 +39,8 @@ The quickest way is the official Docker image,
 `TRICORE_ADMIN_PASSWORD` in your shell first. Then create the admin and start the server:
 
 ```bash
-docker run --rm -v tricoredb-dev:/var/lib/tricoredb -e TRICORE_ADMIN_PASSWORD --entrypoint /usr/local/bin/tricore trinesh14/tricoredb:0.1.0-rc.1-r2 auth init-admin --user admin --password-env TRICORE_ADMIN_PASSWORD --data-dir /var/lib/tricoredb/data
-docker run -d --name tricoredb-dev -p 127.0.0.1:8427:8427 -e TRICORE_TLS=off -e TRICORE_ENCRYPTION=off -e TRICORE_MODULES=all -v tricoredb-dev:/var/lib/tricoredb trinesh14/tricoredb:0.1.0-rc.1-r2
+docker run --rm -v tricoredb-dev:/var/lib/tricoredb -e TRICORE_ADMIN_PASSWORD --entrypoint /usr/local/bin/tricore trinesh14/tricoredb:1.0.0-rc.1 auth init-admin --user admin --password-env TRICORE_ADMIN_PASSWORD --data-dir /var/lib/tricoredb/data
+docker run -d --name tricoredb-dev -p 127.0.0.1:8427:8427 -e TRICORE_TLS=off -e TRICORE_ENCRYPTION=off -e TRICORE_MODULES=all -v tricoredb-dev:/var/lib/tricoredb trinesh14/tricoredb:1.0.0-rc.1
 ```
 
 **Anything else:** by default the image runs with **TLS on** and an **encrypted data
@@ -246,6 +246,54 @@ await db.DocumentInsertAsync("orders", order);
 await db.DocumentUpdateOneAsync("stock", "sku-1", DocumentUpdate.Inc("held", 1));
 await db.DocumentCommitTransactionAsync(txn);   // clears RequestTxn
 ```
+
+## Added in 1.0
+
+The 1.0 series is shared by every TriCoreDB SDK, which carry the same surface.
+These methods and builders join the .NET client in 1.0.
+
+### Query cache
+
+`QueryCachedAsync` runs a query, caches its rows, and serves the cache on the next
+call until the TTL runs out — cache-aside without a round of your own.
+
+```csharp
+var rows = await db.QueryCachedAsync(
+    "SELECT * FROM people WHERE city = ?",
+    new object?[] { "Pune" },
+    ttlMs: 30_000,
+    new QueryCacheOptions { Stampede = true });
+
+await db.QueryCacheInvalidateAsync(
+    "SELECT * FROM people WHERE city = ?",
+    new object?[] { "Pune" });
+```
+
+The cache key is derived from the SQL, its parameters and an optional `Scope`. Set
+`Force` to skip the cached copy, `Stampede` for single-flight refresh, or `Key`,
+`Scope` and `Namespace` to share or isolate entries. A cached payload that is not
+rows is refused.
+
+### Cache geospatial and stream groups
+
+`CacheGeoAddAsync`, `CacheGeoPositionsAsync`, `CacheGeoDistanceAsync` and
+`CacheGeoSearchAsync` manage a geo set (an ordinary sorted set keyed by position);
+build the centre with `GeoCenter.Member` / `GeoCenter.Point` and the area with
+`GeoShape.Radius` / `GeoShape.Box`. `CacheStreamGroupCreateAsync`,
+`CacheStreamReadGroupAsync`, `CacheStreamAckAsync` and `CacheStreamPendingAsync`
+drive stream consumer groups.
+
+### Document filter and aggregation builders
+
+`DocumentFilter` gains `Nin`, `ContainsAll`, `Exists`, `Regex`, `Prefix`, `Text`,
+`ElemMatch`, `Size`, `Type`, `GeoBox`, `GeoNear`, `Collated`, `Or` and `Not`.
+`AggregateStage` gains `Set`, `Unwind`, `Unset`, `ReplaceRoot`, `Bucket`, `Lookup`,
+`Facet` and `GraphLookup`.
+
+### Vector distances
+
+`VectorMetric.L1` and `.Linf`, and `VectorQuantization.Binary`, join the existing
+metrics and quantizations.
 
 ## Errors
 

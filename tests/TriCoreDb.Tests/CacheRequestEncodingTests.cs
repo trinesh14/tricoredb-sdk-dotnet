@@ -602,4 +602,90 @@ public class CacheRequestEncodingTests
         await db.CachePollAsync(new[] { "a", "b" });
         peer.AssertSent("""{"Cache":{"Poll":{"channels":["a","b"],"after":0,"limit":100}}}""");
     }
+
+    [Fact]
+    public async Task GeoAdd_sends_its_fields()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"added":1,"updated":0}}""");
+        await using var db = await peer.ConnectAsync();
+        await db.CacheGeoAddAsync("s_namespace", "s_key", new[] { new GeoMember(new byte[] { 97 }, 1.5, 2.5) });
+        peer.AssertSent("""{"Cache":{"GeoAdd":{"namespace":"s_namespace","key":"s_key","members":[{"member":[97],"lon":1.5,"lat":2.5}]}}}""");
+    }
+
+    [Fact]
+    public async Task GeoPos_sends_its_fields()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"positions":[{"lon":1.5,"lat":2.5},null]}}""");
+        await using var db = await peer.ConnectAsync();
+        var positions = await db.CacheGeoPositionsAsync("s_namespace", "s_key", new[] { new byte[] { 97 }, new byte[] { 98 } });
+        Assert.Null(positions[1]);
+        peer.AssertSent("""{"Cache":{"GeoPos":{"namespace":"s_namespace","key":"s_key","members":[[97],[98]]}}}""");
+    }
+
+    [Fact]
+    public async Task GeoDist_sends_its_fields()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"distance_m":1234.5}}""");
+        await using var db = await peer.ConnectAsync();
+        var d = await db.CacheGeoDistanceAsync("s_namespace", "s_key", new byte[] { 97 }, new byte[] { 98 });
+        Assert.Equal(1234.5, d);
+        peer.AssertSent("""{"Cache":{"GeoDist":{"namespace":"s_namespace","key":"s_key","from":[97],"to":[98]}}}""");
+    }
+
+    [Fact]
+    public async Task GeoSearch_by_radius_around_a_point_sends_its_fields()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"count":1,"members":[{"member":[97],"distance_m":12.0,"lon":1.5,"lat":2.5}]}}""");
+        await using var db = await peer.ConnectAsync();
+        await db.CacheGeoSearchAsync("s_namespace", "s_key", GeoCenter.Point(1.5, 2.5), GeoShape.Radius(500.0), limit: 10);
+        peer.AssertSent("""{"Cache":{"GeoSearch":{"namespace":"s_namespace","key":"s_key","from":{"Point":{"lon":1.5,"lat":2.5}},"within":{"Radius":{"radius_m":500.0}},"farthest_first":false,"limit":10}}}""");
+    }
+
+    [Fact]
+    public async Task GeoSearch_by_box_around_a_member_sends_its_fields()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"count":0,"members":[]}}""");
+        await using var db = await peer.ConnectAsync();
+        await db.CacheGeoSearchAsync("s_namespace", "s_key", GeoCenter.Member(new byte[] { 97 }), GeoShape.Box(10.0, 20.0), farthestFirst: true);
+        peer.AssertSent("""{"Cache":{"GeoSearch":{"namespace":"s_namespace","key":"s_key","from":{"Member":[97]},"within":{"Box":{"width_m":10.0,"height_m":20.0}},"farthest_first":true,"limit":null}}}""");
+    }
+
+    [Fact]
+    public async Task XGroupCreate_sends_its_fields()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"created":true,"group":"g","last":"0-0"}}""");
+        await using var db = await peer.ConnectAsync();
+        await db.CacheStreamGroupCreateAsync("s_namespace", "s_key", "g");
+        peer.AssertSent("""{"Cache":{"XGroupCreate":{"namespace":"s_namespace","key":"s_key","group":"g","start":"$"}}}""");
+    }
+
+    [Fact]
+    public async Task XReadGroup_sends_its_fields()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"entries":[{"id":"1-0","fields":[[[102],[118]]]}]}}""");
+        await using var db = await peer.ConnectAsync();
+        await db.CacheStreamReadGroupAsync("s_namespace", "s_key", "g", "c", count: 2);
+        peer.AssertSent("""{"Cache":{"XReadGroup":{"namespace":"s_namespace","key":"s_key","group":"g","consumer":"c","count":2}}}""");
+    }
+
+    [Fact]
+    public async Task XAck_sends_its_fields()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"acknowledged":2}}""");
+        await using var db = await peer.ConnectAsync();
+        var acked = await db.CacheStreamAckAsync("s_namespace", "s_key", "g", new[] { "1-0", "2-0" });
+        Assert.Equal(2, acked);
+        peer.AssertSent("""{"Cache":{"XAck":{"namespace":"s_namespace","key":"s_key","group":"g","ids":["1-0","2-0"]}}}""");
+    }
+
+    [Fact]
+    public async Task XPending_sends_its_fields()
+    {
+        await using var peer = RecordingPeer.Answering("""{"Json":{"group":"g","count":1,"pending":[{"id":"1-0","consumer":"c","deliveries":3}]}}""");
+        await using var db = await peer.ConnectAsync();
+        var pending = await db.CacheStreamPendingAsync("s_namespace", "s_key", "g");
+        Assert.Single(pending.Pending);
+        Assert.Equal(3, pending.Pending[0].Deliveries);
+        peer.AssertSent("""{"Cache":{"XPending":{"namespace":"s_namespace","key":"s_key","group":"g"}}}""");
+    }
 }

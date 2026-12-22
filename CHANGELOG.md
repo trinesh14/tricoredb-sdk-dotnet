@@ -4,6 +4,33 @@ All notable changes to the `TriCoreDb` NuGet package are recorded here. The form
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-22
+
+The SDK joins the 1.0 series shared by every TriCoreDB client. The surface is the
+0.3.0 one with the feature wave below added, so the .NET client matches the other
+languages operation for operation.
+
+### Added
+
+- `QueryCachedAsync` and `QueryCacheInvalidateAsync`: cache-aside over a query. The
+  result rows are stored under a key derived from the SQL, its bound parameters and
+  an optional scope; a mandatory TTL bounds how long a hit is served.
+  `QueryCacheOptions` offers `Stampede` (single-flight refresh with a lease),
+  `Force`, `Scope`, `Namespace` and an explicit `Key`. A cached payload that is not
+  rows is rejected.
+- Cache geospatial: `CacheGeoAddAsync`, `CacheGeoPositionsAsync`,
+  `CacheGeoDistanceAsync` and `CacheGeoSearchAsync`, with `GeoMember`, `GeoCenter`
+  and `GeoShape`.
+- Cache stream consumer groups: `CacheStreamGroupCreateAsync`,
+  `CacheStreamReadGroupAsync`, `CacheStreamAckAsync` and `CacheStreamPendingAsync`.
+- `DocumentFilter` builders `Nin`, `ContainsAll`, `Exists`, `Regex`, `Prefix`,
+  `Text`, `ElemMatch`, `Size`, `Type`, `GeoBox`, `GeoNear`, `Collated`, `Or` and
+  `Not`.
+- `AggregateStage` builders `Set`, `Unwind`, `Unset`, `ReplaceRoot`, `Bucket`,
+  `Lookup`, `Facet` and `GraphLookup`.
+- `VectorMetric.L1` / `.Linf` and `VectorQuantization.Binary` (carried over from the
+  pre-release commit).
+
 ## [0.3.0] - 2026-10-13
 
 ### Added
